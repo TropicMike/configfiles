@@ -23,8 +23,10 @@ verify-config                 # report on the shared service's location
 verify-config --dir .         # report on the current directory instead
 ```
 
-If `~/.opencode/bin` is on PATH, `verify-config` works from anywhere. Windows has
-no shim, so run the script directly there:
+If `~/.opencode/bin` is on PATH, `verify-config` works from anywhere. Deploying
+writes a `verify-config` symlink there when the directory exists (`deploy.sh`),
+and a `verify-config.cmd` shim on Windows (`deploy.bat`). Without that directory,
+run the script directly — this works on every platform:
 
 ```bat
 python "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_config.py"
@@ -49,6 +51,10 @@ Flags:
 | `--json` | Raw documents and agents, for further processing |
 | `--quiet` | Exit 1 if a project config shadows the global one, else 0 |
 | `--help` | Usage |
+
+An unrecognised option is a usage error: the script prints the usage line to
+stderr and exits 2 rather than silently ignoring it. `--dir` also accepts
+`--dir=<path>`.
 
 ## Reading the output
 

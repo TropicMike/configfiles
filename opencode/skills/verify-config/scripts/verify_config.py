@@ -22,6 +22,7 @@ Windows .cmd shim included), falling back to ~/.opencode/bin. XDG_CONFIG_HOME
 and XDG_DATA_HOME are honoured when set.
 """
 
+import argparse
 import json
 import os
 import shutil
@@ -176,21 +177,25 @@ def derive_agents(documents):
 def main():
     global TARGET_DIR, STANDALONE
 
-    argv = sys.argv[1:]
-    if "-h" in argv or "--help" in argv:
-        print((__doc__ or "").strip())
-        return 0
-    if "--dir" in argv:
-        i = argv.index("--dir")
-        if i + 1 >= len(argv):
-            print(red("error: --dir needs a path"), file=sys.stderr)
-            return 2
-        TARGET_DIR = os.path.abspath(os.path.expanduser(argv[i + 1]))
-        STANDALONE = True
-        del argv[i:i + 2]
+    parser = argparse.ArgumentParser(
+        prog="verify_config.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--dir", metavar="PATH",
+                        help="inspect PATH via a private standalone server")
+    parser.add_argument("--json", action="store_true",
+                        help="print raw JSON (documents, agents, default_model)")
+    parser.add_argument("--quiet", action="store_true",
+                        help="exit 1 if a project config shadows the global one")
+    args = parser.parse_args()
 
-    json_mode = "--json" in argv
-    quiet = "--quiet" in argv
+    if args.dir is not None:
+        TARGET_DIR = os.path.abspath(os.path.expanduser(args.dir))
+        STANDALONE = True
+
+    json_mode = args.json
+    quiet = args.quiet
 
     try:
         cfg = api("/api/config")

@@ -33,7 +33,7 @@ import json
 import os
 import sys
 
-endpoint = sys.argv[-1].rstrip("/") if len(sys.argv) > 1 else ""
+endpoint = next((a for a in sys.argv[1:] if a.startswith("/")), "").rstrip("/")
 cfg_home = os.environ.get("XDG_CONFIG_HOME", "")
 global_doc = os.path.join(cfg_home, "opencode", "opencode.jsonc")
 
@@ -54,11 +54,15 @@ if endpoint.endswith("/api/config"):
                                "model": "project-model"}},
         })
 elif endpoint.endswith("/api/agent"):
-    payload = {"data": [
-        {"id": "stub-agent", "mode": "primary", "hidden": False,
-         "model": {"id": "stub-model", "providerID": "stubprov"}},
-        {"id": "helper", "mode": "subagent", "hidden": True},
-    ]}
+    if "--standalone" in sys.argv:
+        # A freshly started standalone server reports an empty agent registry.
+        payload = {"data": []}
+    else:
+        payload = {"data": [
+            {"id": "stub-agent", "mode": "primary", "hidden": False,
+             "model": {"id": "stub-model", "providerID": "stubprov"}},
+            {"id": "helper", "mode": "subagent", "hidden": True},
+        ]}
 elif endpoint.endswith("/api/model/default"):
     payload = {"data": {"id": "stub-model", "providerID": "stubprov",
                         "name": "Stub Model"}}
@@ -187,6 +191,21 @@ def main():
     proc = run(["--help"], env, workdir)
     check(proc.returncode == 0, "exit code 0")
     check("verify_config.py" in proc.stdout, "usage printed")
+
+    print("\n7. --dir (standalone mode derives agents from documents)")
+    proc = run(["--dir", workdir], env, workdir)
+    check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+    check("standalone server bound to --dir" in proc.stdout,
+          "standalone mode reported")
+    check("Agents (derived from the loaded documents)" in proc.stdout,
+          "derived agents section rendered")
+    check("stub-agent" in proc.stdout and "stubprov/stub-model" in proc.stdout,
+          "derived agent model resolved")
+
+    print("\n8. unknown option")
+    proc = run(["--bogus-flag"], env, workdir)
+    check(proc.returncode == 2, "exit code 2 (got %d)" % proc.returncode)
+    check("Traceback" not in proc.stderr, "no traceback")
 
     print()
     if failures:
