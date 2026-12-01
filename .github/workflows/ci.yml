@@ -51,15 +51,23 @@ jobs:
           zsh -n .aliases
           zsh -n MacOS/.zshrc
 
-      # opencode.jsonc and its dual-agent backup may gain // comments (JSONC),
-      # which jq rejects, so whole-line comments are stripped before
-      # validating. The backup is checked too: a rollback config that does not
-      # parse would only be discovered on the day it is needed.
+      # opencode.jsonc and its dual-agent backup may gain // or /* */ comments
+      # (JSONC), which jq rejects, so comments outside strings are stripped
+      # before validating. The backup is checked too: a rollback config that
+      # does not parse would only be discovered on the day it is needed.
       - name: JSON config validity
         run: |
           jq empty claude-prompt.json
+          strip_jsonc() {
+            python3 -c '
+          import re, sys
+          s = sys.stdin.read()
+          pat = re.compile(r"\"(?:\\.|[^\"\\])*\"|//[^\n]*|/\*.*?\*/", re.DOTALL)
+          print(pat.sub(lambda m: m.group(0) if m.group(0).startswith("\"") else "", s))
+          '
+          }
           for f in opencode/opencode.jsonc opencode/opencode.dual-agent.jsonc; do
-            if ! sed 's#^[[:space:]]*//.*##' "$f" | jq empty; then
+            if ! strip_jsonc < "$f" | jq empty; then
               echo "invalid JSONC: $f"
               exit 1
             fi
@@ -162,8 +170,15 @@ jobs:
           # GitHub sets XDG_CONFIG_HOME to the runner's real ~/.config, which
           # would take precedence over the throwaway HOME below.
           unset XDG_CONFIG_HOME
-          # The installed config is JSONC, so strip whole-line comments for jq.
-          glob() { sed 's#^[[:space:]]*//.*##' "$HOME/.config/opencode/opencode.jsonc" | jq -r '.instructions[0]'; }
+          # The installed config is JSONC, so strip comments for jq.
+          glob() {
+            python3 -c '
+          import re, sys
+          s = sys.stdin.read()
+          pat = re.compile(r"\"(?:\\.|[^\"\\])*\"|//[^\n]*|/\*.*?\*/", re.DOTALL)
+          print(pat.sub(lambda m: m.group(0) if m.group(0).startswith("\"") else "", s))
+          ' < "$HOME/.config/opencode/opencode.jsonc" | jq -r '.instructions[0]'
+          }
           mkdir -p "$HOME/.opencode/bin"
           printf '#!/bin/sh\n' > "$HOME/.opencode/bin/opencode"
           chmod +x "$HOME/.opencode/bin/opencode"
@@ -187,6 +202,12 @@ jobs:
           : > "$RUNNER_TEMP/vault/AI-memory/note.md"
           OBSIDIAN_VAULT="$RUNNER_TEMP/vault" ./deploy.sh
           test "$(glob)" = "$RUNNER_TEMP/vault/AI-memory/*.md"
+          # An '&' in OBSIDIAN_VAULT must be copied literally, not expanded by
+          # bash's patsub_replacement.
+          mkdir -p "$RUNNER_TEMP/Notes & Docs/AI-memory"
+          : > "$RUNNER_TEMP/Notes & Docs/AI-memory/note.md"
+          OBSIDIAN_VAULT="$RUNNER_TEMP/Notes & Docs" ./deploy.sh
+          test "$(glob)" = "$RUNNER_TEMP/Notes & Docs/AI-memory/*.md"
 
       # --dry-run must report the plan without writing anything.
       - name: deploy.sh --dry-run writes nothing
@@ -370,4 +391,62 @@ jobs:
       # the resolution, report, --json, --quiet and no-CLI paths all execute.
       - name: smoke test
         run: python tests/verify_config_smoke.py
+
+  windows:
+    name: Windows deploy.bat
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: deploy.bat --help and --dry-run
+        shell: cmd
+        run: |
+          set "USERPROFILE=%RUNNER_TEMP%\bat-dry-home"
+          mkdir "%USERPROFILE%"
+          call deploy.bat --help >nul || exit /b 1
+          call deploy.bat --dry-run > "%RUNNER_TEMP%\bat-dry.txt" || exit /b 1
+          findstr /c:"WOULD INSTALL" "%RUNNER_TEMP%\bat-dry.txt" >nul || exit /b 1
+          if exist "%USERPROFILE%\.emacs" exit /b 1
+          if exist "%USERPROFILE%\aliases.bat" exit /b 1
+
+      - name: deploy.bat smoke test
+        shell: cmd
+        run: |
+          set "USERPROFILE=%RUNNER_TEMP%\bat-home"
+          mkdir "%USERPROFILE%"
+          set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
+          set "XDG_CONFIG_HOME="
+          call deploy.bat > "%RUNNER_TEMP%\bat-out1.txt" || exit /b 1
+          findstr /c:"SKIP opencode.jsonc (opencode not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
+          findstr /c:"SKIP claude-prompt.json (claude not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
+          if not exist "%USERPROFILE%\.emacs" exit /b 1
+          if not exist "%USERPROFILE%\aliases.bat" exit /b 1
+          if exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
+          if exist "%USERPROFILE%\.claude\settings.json" exit /b 1
+          mkdir "%USERPROFILE%\.opencode\bin"
+          echo @echo off > "%USERPROFILE%\.opencode\bin\opencode.exe"
+          mkdir "%RUNNER_TEMP%\bat-bin"
+          echo @echo off > "%RUNNER_TEMP%\bat-bin\claude.cmd"
+          mkdir "%RUNNER_TEMP%\bat-vault\AI-memory"
+          type nul > "%RUNNER_TEMP%\bat-vault\AI-memory\note.md"
+          set "PATH=%RUNNER_TEMP%\bat-bin;%PATH%"
+          set "OBSIDIAN_VAULT=%RUNNER_TEMP%\bat-vault"
+          call deploy.bat || exit /b 1
+          if not exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
+          if not exist "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_config.py" exit /b 1
+          if not exist "%USERPROFILE%\.opencode\bin\verify-config.cmd" exit /b 1
+          if not exist "%USERPROFILE%\.claude\statusline.sh" exit /b 1
+          if not exist "%USERPROFILE%\.claude\settings.json" exit /b 1
+          call deploy.bat > "%RUNNER_TEMP%\bat-out2.txt" || exit /b 1
+          findstr /c:"UNCHANGED" "%RUNNER_TEMP%\bat-out2.txt" >nul || exit /b 1
+
+      - name: verify rendered Windows configs
+        shell: pwsh
+        run: |
+          $homeDir = Join-Path $env:RUNNER_TEMP 'bat-home'
+          $settings = Get-Content (Join-Path $homeDir '.claude\settings.json') -Raw | ConvertFrom-Json
+          if ($settings.statusLine.type -ne 'command') { throw 'statusLine not merged' }
+          $oc = Get-Content (Join-Path $homeDir '.config\opencode\opencode.jsonc') -Raw
+          $expectedVault = (Join-Path $env:RUNNER_TEMP 'bat-vault\AI-memory\*.md') -replace '\\', '/'
+          if (-not $oc.Contains($expectedVault)) { throw "expected vault glob $expectedVault not found" }
 

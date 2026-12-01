@@ -14,7 +14,7 @@ To install the files for the **root** user, run the script with `sudo` (e.g. `su
 
 Deploying also installs the OpenCode [`verify-config`](#opencode-skill--verify-config-opencodeskillsverify-config) skill and, where `~/.opencode/bin` exists, puts `verify-config` on your `PATH`. Run it after editing OpenCode config to see which files were actually loaded and what model each agent resolves to.
 
-On Windows, run `deploy.bat` (and `Windows\setup.bat` first on a new machine).
+On Windows, run `deploy.bat` (and `Windows\setup.bat` first on a new machine). `deploy.bat --dry-run` (`-n`) and `--help` (`-h`) match `deploy.sh`.
 
 The OpenCode config and skill are documented in full in [`opencode/README.md`](opencode/README.md) — the three-model workflow and its rationale, the `__AI_MEMORY_GLOB__` substitution and vault discovery, rollback to the two-agent config, and the `verify-config` skill's flags, exit codes, output, and per-platform behaviour.
 
@@ -26,8 +26,8 @@ The OpenCode config and skill are documented in full in [`opencode/README.md`](o
 |------|-------------|
 | `.aliases` | Shared aliases and shell functions, sourced by both bash and zsh; also checks in the background on each shell start for new upstream commits to this repo and prints a pull + deploy reminder (retry and clone-location details are documented in the file) |
 | `.emacs` | Emacs config — wombat theme, cross-platform mono font, sh-mode for `.aliases`, 120x40 window, `uniq-lines` alias for `delete-duplicate-lines` |
-| `claude-prompt.json` | Claude Code `statusLine` snippet pointing at `~/.claude/statusline.sh`. `deploy.sh` merges it into `~/.claude/settings.json` (requires `jq`; other settings are kept) — only when Claude Code is installed |
-| `claude-statusline.sh` | The status line itself — colored user@host:dir matching the shell prompts, plus model, session cost and context-window usage; requires `jq`. Installed as `~/.claude/statusline.sh` by `deploy.sh`; not deployed by `deploy.bat` |
+| `claude-prompt.json` | Claude Code `statusLine` snippet pointing at `~/.claude/statusline.sh`. Both `deploy.sh` (via `jq`) and `deploy.bat` (via PowerShell) merge it into `~/.claude/settings.json` (other settings are kept) — only when Claude Code is installed |
+| `claude-statusline.sh` | The status line itself — colored user@host:dir matching the shell prompts, plus model, session cost and context-window usage; requires `jq`. Installed as `~/.claude/statusline.sh` by both `deploy.sh` and `deploy.bat` |
 | `opencode/opencode.jsonc` | Global OpenCode config — the three-model workflow; see [OpenCode agents](#opencode-agents-opencodeopencodejsonc). Holds the `__AI_MEMORY_GLOB__` placeholder the deploy scripts fill in per machine, and is deployed only when `opencode` is installed. Details: [`opencode/README.md`](opencode/README.md) |
 | `opencode/opencode.dual-agent.jsonc` | The earlier two-agent config (`deepseek41-flash` + `glm-advisor`), kept as the rollback target. **Not deployed** — see [Rolling back](opencode/README.md#rolling-back) |
 | `opencode/skills/verify-config/` | Global OpenCode skill `verify-config` (`SKILL.md` + `scripts/verify_config.py`) — reports which config files were actually loaded and which model every agent resolves to; see [OpenCode skill](#opencode-skill--verify-config-opencodeskillsverify-config). Deployed to the config directory's `skills/` folder; runs unchanged on Linux, macOS and Windows |
@@ -87,7 +87,7 @@ It prints the loaded config documents in precedence order with any project overr
 
 `opencode api` binds to the shared background service, whose location is fixed when that service starts — it does not follow the caller's directory. That is why `--dir` exists: it starts a private `--standalone` server bound to the path given. A freshly started standalone server reports an empty agent registry, so in that mode the script derives each agent's model by merging the loaded documents and labels the section accordingly.
 
-`deploy.sh` installs the skill and, when `~/.opencode/bin` exists, symlinks `verify-config` into it. `deploy.bat` installs the skill files but creates no shim, so on Windows run it directly as `python "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_config.py"`.
+`deploy.sh` installs the skill and, when `~/.opencode/bin` exists, symlinks `verify-config` into it; `deploy.bat` installs the skill files and writes a `verify-config.cmd` shim in `%USERPROFILE%\.opencode\bin` when present (otherwise run `python "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_config.py"` directly).
 
 The script runs unchanged on Linux, macOS, and Windows. It resolves the `opencode` CLI through `PATH` rather than invoking a bare name: npm installs `opencode` on Windows as a `.cmd`/`.ps1` shim, and `CreateProcess` does not consult `PATHEXT`, so an unresolved name failed with `WinError 2`. A `.ps1` shim is run through `pwsh`/`powershell`, and `~/.opencode/bin` is the fallback when the install directory is not on `PATH` yet. `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured when set, matching where deployment installs and where OpenCode writes its log. Exit codes: `0` config loaded, `1` (`--quiet` only) a project config shadows the global one, `2` OpenCode could not be queried.
 
@@ -134,7 +134,7 @@ Registry files to enable or disable the Windows context menu:
 | File | Description |
 |------|-------------|
 | `deploy.sh` | Deploys config files on Linux/macOS (and Git Bash on Windows, where it installs `.bashrc` too) — installs the Claude status line script and merges `claude-prompt.json` into `~/.claude/settings.json` (both only when Claude Code is installed), installs the OpenCode config with its AI-memory glob filled in plus the `verify-config` skill (symlinking `verify-config` into `~/.opencode/bin` when present) — backs up existing files, skips unchanged, installs atomically, and exits 1 if anything failed. `--dry-run` previews. When run as root/sudo, deploys to root's home directory |
-| `deploy.bat` | Deploys config files on Windows (`.emacs`, `aliases.bat`, the OpenCode config with its AI-memory glob filled in plus the `verify-config` skill files, the PowerShell profile for both Windows PowerShell 5.1 and pwsh 7 if installed, and `.aliases`/`.bashrc` for Git Bash if installed) — backs up existing files, skips unchanged, installs atomically, and exits 1 if anything failed. Does not set up the Claude status line or the `verify-config` command shim |
+| `deploy.bat` | Deploys config files on Windows (`.emacs`, `aliases.bat`, the Claude status line and `settings.json` merge when Claude Code is installed, the OpenCode config with its AI-memory glob filled in plus the `verify-config` skill and `verify-config.cmd` shim when `~/.opencode/bin` exists, the PowerShell profile for both Windows PowerShell 5.1 and pwsh 7 if installed, and `.aliases`/`.bashrc` for Git Bash if installed) — backs up existing files, skips unchanged, installs atomically, and exits 1 if anything failed. `--dry-run` previews |
 
 ## Notes
 
@@ -142,4 +142,4 @@ Registry files to enable or disable the Windows context menu:
   - Shell scripts and dotfiles use Unix line endings (LF)
   - Batch files and PowerShell scripts use DOS line endings (CRLF)
   - Registry files use UTF-16 encoding with BOM
-- CI (GitHub Actions) runs shellcheck, bash/zsh syntax and source checks, JSON and `.reg` encoding checks, a status line render test, `deploy.sh` behavior tests (smoke tests on Linux and macOS covering the Darwin-only branches, dry run, symlinked and unwritable destinations, preserved file modes, the read-only-but-unchanged edge, invalid snippet, sourcing from bash and zsh), PSScriptAnalyzer, and the `verify-config` smoke test on Linux, macOS, and Windows on every push. The macOS job also sources `.zshrc` with a stubbed `~/.nvm` to prove the nvm block loads when present and is a clean no-op (status 0) when absent
+- CI (GitHub Actions) runs shellcheck, bash/zsh syntax and source checks, JSON/JSONC and `.reg` encoding checks, a status line render test, `deploy.sh` behavior tests (smoke tests on Linux and macOS covering the Darwin-only branches, dry run, symlinked and unwritable destinations, preserved file modes, the read-only-but-unchanged edge, invalid snippet, `&` in `OBSIDIAN_VAULT`, sourcing from bash and zsh), `deploy.bat` smoke tests on Windows, PSScriptAnalyzer, and the `verify-config` smoke test (including `--dir` standalone mode and unknown flags) on Linux, macOS, and Windows on every push. The macOS job also sources `.zshrc` with a stubbed `~/.nvm` to prove the nvm block loads when present and is a clean no-op (status 0) when absent

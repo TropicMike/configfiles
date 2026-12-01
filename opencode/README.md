@@ -15,7 +15,7 @@ in, and how to run the `verify-config` skill on each platform.
 | `opencode.jsonc` | `$XDG_CONFIG_HOME/opencode/opencode.jsonc` (default `~/.config/opencode`, `%USERPROFILE%\.config\opencode` on Windows) | Yes, rendered — see [The placeholder](#the-placeholder) |
 | `opencode.dual-agent.jsonc` | — | **No.** Kept as a rollback target |
 | `skills/verify-config/SKILL.md` | `<config dir>/skills/verify-config/SKILL.md` | Yes |
-| `skills/verify-config/scripts/verify_config.py` | `<config dir>/skills/verify-config/scripts/verify_config.py`, plus a `verify-config` symlink in `~/.opencode/bin` when that directory exists | Yes |
+| `skills/verify-config/scripts/verify_config.py` | `<config dir>/skills/verify-config/scripts/verify_config.py`, plus a `verify-config` symlink (`verify-config.cmd` shim on Windows) in `~/.opencode/bin` when that directory exists | Yes |
 
 Both deploy scripts install the OpenCode files **only when OpenCode is detected**
 — `opencode` on `PATH`, or `~/.opencode/bin/opencode` (`.exe` on Windows). If it
@@ -119,8 +119,7 @@ verify-config --quiet         # exit 1 if a project config shadows the global
 verify-config --help          # usage
 ```
 
-Without the `~/.opencode/bin` shim, run the script directly — this is the normal
-case on Windows, and works on every platform:
+Without the `~/.opencode/bin` shim (for example if `~/.opencode/bin` did not exist at deploy time), run the script directly — this works on every platform:
 
 ```sh
 python ~/.config/opencode/skills/verify-config/scripts/verify_config.py

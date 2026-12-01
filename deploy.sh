@@ -176,11 +176,6 @@ merge_json() {
     echo "  SKIP $(basename "$src") (jq not installed)"
     return
   fi
-  if [ -f "$dest" ] && [ ! -w "$dest" ]; then
-    echo "  ERROR $dest is not writable (fix its permissions and re-run)"
-    FAILED=1
-    return 1
-  fi
   # Validate the snippet up front so a merge failure below can only mean the
   # existing destination is bad.
   if ! jq empty "$src" 2>/dev/null; then
@@ -188,6 +183,11 @@ merge_json() {
     return
   fi
   dest="$(resolve_symlinks "$dest")"
+  if [ -f "$dest" ] && [ ! -w "$dest" ]; then
+    echo "  ERROR $dest is not writable (fix its permissions and re-run)"
+    FAILED=1
+    return 1
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ ! -f "$dest" ]; then
       echo "  WOULD CREATE $dest from $src"
@@ -215,12 +215,14 @@ merge_json() {
   if [ -f "$dest" ]; then
     if ! jq -s '.[0] * .[1]' "$dest" "$src" >"$tmp" 2>/dev/null; then
       rm -f "$tmp"
+      _TMP=""
       echo "  SKIP $dest (existing file is not valid JSON)"
       return
     fi
   else
     if ! jq . "$src" >"$tmp"; then
       rm -f "$tmp"
+      _TMP=""
       echo "  ERROR merging $src -> $dest"
       FAILED=1
       return 1
@@ -228,6 +230,7 @@ merge_json() {
   fi
   if [ -f "$dest" ] && diff -q "$tmp" "$dest" >/dev/null 2>&1; then
     rm -f "$tmp"
+    _TMP=""
     echo "  UNCHANGED $(basename "$dest")"
     return
   fi
@@ -329,7 +332,7 @@ ai_memory_glob() {
 # then install that through backup_and_copy so the backup, unchanged-skip and
 # atomic install behaviour all still apply.
 install_opencode_config() {
-  local src="$1" dest="$2" rendered tmpdir glob
+  local src="$1" dest="$2" rendered tmpdir glob out rest
   if [ ! -f "$src" ]; then
     echo "  SKIP $(basename "$src") (not found)"
     return
@@ -346,7 +349,16 @@ install_opencode_config() {
     rm -rf "$tmpdir"
     return 1
   fi
-  rendered="${rendered//__AI_MEMORY_GLOB__/$glob}"
+  # Split with %% / # instead of ${//pat/rep}: Bash 5.2+ enables
+  # patsub_replacement by default, where an `&` in $glob would expand back to
+  # the placeholder. Works identically in bash and zsh.
+  out=""
+  rest="$rendered"
+  while [[ "$rest" == *"__AI_MEMORY_GLOB__"* ]]; do
+    out+="${rest%%__AI_MEMORY_GLOB__*}${glob}"
+    rest="${rest#*__AI_MEMORY_GLOB__}"
+  done
+  rendered="${out}${rest}"
   printf '%s\n' "$rendered" > "$tmpdir/opencode.jsonc"
   backup_and_copy "$tmpdir/opencode.jsonc" "$dest"
   rm -rf "$tmpdir"
@@ -422,20 +434,24 @@ esac
 
 echo ""
 
-# Determine sourceable files (exclude non-shell configs like .emacs, and
-# scripts like the Claude status line that are run, not sourced). Skill files
-# arrive here through backup_and_copy but are data — never source them.
+# Only re-source actual shell rc/alias files (allowlist rather than denylist,
+# so new non-shell config formats can never accidentally be sourced).
 SOURCEABLE=()
 for f in "${CHANGED_SHELL_FILES[@]}"; do
   case "$f" in
-    *.emacs|*.jsonc|*.sh|*.md|*.py) ;;
-    *) SOURCEABLE+=("$f") ;;
+    */.aliases|*/.bashrc|*/.zshrc) SOURCEABLE+=("$f") ;;
   esac
 done
 
 if [ ${#SOURCEABLE[@]} -gt 0 ]; then
   if [ "$SOURCED" -eq 1 ]; then
     for f in "${SOURCEABLE[@]}"; do
+      # Only re-source files belonging to the active shell (on macOS, sourcing
+      # deploy.sh from bash must not try to source zsh-only ~/.zshrc).
+      case "$f" in
+        */.zshrc) [ -n "${ZSH_VERSION:-}" ] || continue ;;
+        */.bashrc) [ -n "${BASH_VERSION:-}" ] || continue ;;
+      esac
       # shellcheck disable=SC1090
       source "$f"
       echo "  SOURCED $f"
