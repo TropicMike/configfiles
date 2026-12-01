@@ -14,6 +14,10 @@ case $- in *i*) ;; *) return;; esac
 # this lets anything opencode ships in ~/.opencode/bin outrank uv's tools.
 if [ "$EUID" -ne 0 ]; then
   case ":$PATH:" in *":/usr/local/go/bin:"*) ;; *) PATH="$PATH:/usr/local/go/bin" ;; esac
+  # Cargo/Rust if installed (rustup writes ~/.cargo/env). Sourced before the
+  # loop below, so ~/.cargo/bin ends up just behind those three dirs (on macOS
+  # it sits second); either way it still precedes the system paths.
+  [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
   for _d in "$HOME/bin" "$HOME/.local/bin" "$HOME/.opencode/bin"; do
     _p=":$PATH:"; _p=${_p//:$_d:/:}; _p=${_p#:}; _p=${_p%:}
     PATH="$_d${_p:+:$_p}"
@@ -21,6 +25,11 @@ if [ "$EUID" -ne 0 ]; then
   unset _d _p
 fi
 export PATH
+
+# Claude Code mouse click handling: 0 (set here) keeps it enabled; set to 1
+# to disable it so terminal-native click behavior (text selection, etc.)
+# keeps working.
+export CLAUDE_CODE_DISABLE_MOUSE_CLICKS=0
 
 # History: append to the history file instead of overwriting it, so
 # concurrent terminals don't clobber each other's history; skip commands typed

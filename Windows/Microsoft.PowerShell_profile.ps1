@@ -92,9 +92,14 @@ if ((Test-Path (Join-Path $cfgRepo '.git')) -and (Get-Command git -ErrorAction S
     # Start-Process joins -ArgumentList with spaces without quoting, which
     # would split a repo path like C:\Users\First Last\Repos\configfiles.
     $repoLiteral = "'" + ($cfgRepo -replace "'", "''") + "'"
-    $fetch = "for (`$i = 3; `$i -gt 0; `$i--) { git -C $repoLiteral fetch -q 2>`$null; if (`$LASTEXITCODE -eq 0) { break }; if (`$i -gt 1) { Start-Sleep -Seconds 30 } }"
+    # Same treatment for FETCH_HEAD, but built from $cfgRepo: $repoLiteral
+    # already carries its quotes, so Join-Path on it would produce
+    # 'C:\...'\.git\FETCH_HEAD, which Test-Path never finds -- the fetch would
+    # then run on every shell and the throttle below would do nothing.
+    $fetchHeadLiteral = "'" + ((Join-Path $cfgRepo '.git\FETCH_HEAD') -replace "'", "''") + "'"
+    $fetch = "`$fh = $fetchHeadLiteral; if (-not (Test-Path -LiteralPath `$fh) -or (Get-Item -LiteralPath `$fh).LastWriteTime -lt (Get-Date).AddMinutes(-60)) { for (`$i = 3; `$i -gt 0; `$i--) { git -C $repoLiteral fetch -q 2>`$null; if (`$LASTEXITCODE -eq 0) { break }; if (`$i -gt 1) { Start-Sleep -Seconds 30 } } }"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fetch))
     if ($PSVersionTable.PSEdition -eq 'Core') { $psExe = Join-Path $PSHOME 'pwsh.exe' } else { $psExe = Join-Path $PSHOME 'powershell.exe' }
     Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded -WindowStyle Hidden
 }
-Remove-Variable -Name cfgRepo, n, repoLiteral, fetch, encoded, psExe -ErrorAction SilentlyContinue
+Remove-Variable -Name cfgRepo, n, repoLiteral, fetchHeadLiteral, fetch, encoded, psExe -ErrorAction SilentlyContinue

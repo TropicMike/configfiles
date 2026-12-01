@@ -11,8 +11,26 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 # If a per-user Perl library exists (~/perl5, set up by local::lib / cpanm),
-# load its env vars so `perl` and CPAN modules resolve from there.
-[ -d "$HOME/perl5/lib/perl5" ] && eval "$(perl -I$HOME/perl5/lib/perl5 -Mlocal::lib=$HOME/perl5)"
+# load its env vars so `perl` and CPAN modules resolve from there. Cached so
+# subsequent shells avoid spawning perl on startup.
+if [ -d "$HOME/perl5/lib/perl5" ]; then
+  _perl_cache="${XDG_CACHE_HOME:-$HOME/.cache}/perl-local-lib"
+  # Regenerate when the cache is missing, empty, or older than the lib dir.
+  # The output goes to a temp file first and is only moved into place when it
+  # is non-empty: writing straight to the cache would leave an empty,
+  # freshly-dated file if perl failed, and that file would then be sourced (and
+  # never rebuilt) until the lib directory changed.
+  if [ ! -s "$_perl_cache" ] || [ "$HOME/perl5/lib/perl5" -nt "$_perl_cache" ]; then
+    mkdir -p "${_perl_cache%/*}"
+    if perl -I"$HOME/perl5/lib/perl5" -Mlocal::lib="$HOME/perl5" > "$_perl_cache.tmp" 2>/dev/null &&
+       [ -s "$_perl_cache.tmp" ]; then
+      mv -f "$_perl_cache.tmp" "$_perl_cache"
+    fi
+    rm -f "$_perl_cache.tmp"
+  fi
+  [ -s "$_perl_cache" ] && source "$_perl_cache"
+  unset _perl_cache
+fi
 
 # Point the linker at the active macOS SDK's lib dir so compiling/linking
 # against system libraries works (xcrun resolves the current SDK path).
