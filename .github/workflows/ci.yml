@@ -22,6 +22,12 @@ jobs:
   shell:
     name: Shell scripts
     runs-on: ubuntu-latest
+    # The shell files checked by both shellcheck and the bash -n loop below,
+    # defined once so the two lists cannot drift apart.
+    env:
+      SHELL_FILES: >-
+        deploy.sh claude-statusline.sh .aliases
+        Linux/.bashrc MacOS/macos-fix-home-end.sh
     steps:
       - uses: actions/checkout@v7
 
@@ -32,11 +38,11 @@ jobs:
       # sourced file is checked directly here anyway. -s bash is needed for
       # the files without a shebang (.aliases, .bashrc).
       - name: shellcheck
-        run: shellcheck -s bash -S warning -e SC1090,SC1091 deploy.sh claude-statusline.sh .aliases Linux/.bashrc MacOS/macos-fix-home-end.sh
+        run: shellcheck -s bash -S warning -e SC1090,SC1091 $SHELL_FILES
 
       - name: bash syntax check
         run: |
-          for f in deploy.sh claude-statusline.sh .aliases Linux/.bashrc MacOS/macos-fix-home-end.sh; do
+          for f in $SHELL_FILES; do
             bash -n "$f"
           done
 
@@ -214,6 +220,48 @@ jobs:
           grep -q "Done, with errors" "$RUNNER_TEMP/out"
           bash -c 'source ./deploy.sh >/dev/null; echo alive' | grep -q alive
           zsh -c 'source ./deploy.sh >/dev/null; echo alive' | grep -q alive
+
+      # Pins the mktemp permission dance in backup_and_copy: an install over
+      # an existing file keeps the destination's mode (640 here, not
+      # mktemp's 0600), because the temp file is seeded from the destination.
+      - name: deploy.sh preserves an existing file's mode
+        run: |
+          export HOME="$(mktemp -d)"
+          echo old > "$HOME/.emacs"
+          chmod 640 "$HOME/.emacs"
+          ./deploy.sh
+          mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+          test "$(mode "$HOME/.emacs")" = "640"
+          cmp .emacs "$HOME/.emacs"
+
+      # backup_and_copy checks "unchanged" before "writable", so a read-only
+      # destination that is already up to date is a clean no-op: UNCHANGED,
+      # no .bak, exit 0. merge_json deliberately checks writable first — the
+      # next test pins that opposite ordering.
+      - name: deploy.sh skips a read-only but unchanged destination
+        run: |
+          export HOME="$(mktemp -d)"
+          ./deploy.sh
+          chmod 444 "$HOME/.emacs"
+          out="$(./deploy.sh)"
+          echo "$out" | grep -q "UNCHANGED .emacs"
+          if echo "$out" | grep -q "not writable"; then exit 1; fi
+          test ! -e "$HOME/.emacs.bak"
+
+      # merge_json checks "writable" before anything else, so a read-only
+      # settings.json errors even though the merge would change nothing —
+      # the opposite order to backup_and_copy above, pinned deliberately.
+      - name: deploy.sh errors on a read-only settings.json even when unchanged
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/claude"
+          chmod +x "$RUNNER_TEMP/bin/claude"
+          PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
+          chmod 444 "$HOME/.claude/settings.json"
+          if PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh > "$RUNNER_TEMP/ro"; then exit 1; fi
+          grep -q "ERROR $HOME/.claude/settings.json is not writable" "$RUNNER_TEMP/ro"
+          grep -q "Done, with errors" "$RUNNER_TEMP/ro"
 
       - name: source .aliases in bash and zsh
         run: |

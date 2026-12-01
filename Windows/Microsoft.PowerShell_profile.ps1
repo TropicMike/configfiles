@@ -56,14 +56,8 @@ function ipa {
 # bash/zsh prompts. Also sets the window title to the hostname each prompt.
 # Elevation can't change within a session, so it's checked once here rather
 # than on every prompt.
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-if (([Security.Principal.WindowsPrincipal]$identity).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    $script:promptUserColor = 'Red'
-} else {
-    $script:promptUserColor = 'Green'
-}
-Remove-Variable -Name identity
+$script:promptUserColor = if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)) { 'Red' } else { 'Green' }
 function prompt {
     $Host.UI.RawUI.WindowTitle = $env:COMPUTERNAME
     Write-Host "$env:USERNAME@" -NoNewline -ForegroundColor $script:promptUserColor

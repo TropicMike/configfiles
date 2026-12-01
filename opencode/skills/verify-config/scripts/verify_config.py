@@ -176,7 +176,7 @@ def derive_agents(documents):
 def main():
     global TARGET_DIR, STANDALONE
 
-    argv = [a for a in sys.argv[1:]]
+    argv = sys.argv[1:]
     if "-h" in argv or "--help" in argv:
         print((__doc__ or "").strip())
         return 0
@@ -308,10 +308,6 @@ def main():
         print(dim("  These load after ~/.config/opencode and win on conflict."))
     else:
         print(green("  No project config found. The global config is authoritative here."))
-
-    for bad in agents:
-        if not model_ref(bad.get("model")) and bad.get("id") not in ("general",):
-            pass  # inheriting is legitimate for subagents
 
     # stale session note
     try:
