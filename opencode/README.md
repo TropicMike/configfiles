@@ -63,15 +63,43 @@ overwrite it.
 | Agent | Model | Role |
 |-------|-------|------|
 | `build` | `opencode-go/deepseek-v4.1-flash` | Implementation, refactoring, test/build fixes. Also the top-level `model`, so new sessions start here |
-| `deepseek41-flash` | `opencode-go/deepseek-v4.1-flash` | The `default_agent`. Orchestrates routine work and dispatches `glm-advisor` when a decision needs judgement; no step cap |
+| `deepseek41-flash` | `opencode-go/deepseek-v4.1-flash` | The `default_agent`. Orchestrates routine work, dispatches `glm-advisor` when a decision needs judgement and `security-advisor` when code touching trust boundaries changes; no step cap |
 | `plan` | `opencode-go/glm-5.3` | Planning. Its system prompt demands execution-ready output — exact paths, line ranges, verbatim before/after signatures, dependency and build-file changes, copy-pasteable verification — so `build` can implement without re-scanning the codebase. Language-agnostic: it infers the ecosystem from the files it reads |
 | `explore` | `opencode-go/hy4-flash-free` | Repository mapping and symbol lookup at zero cost |
-| `glm-advisor` | `opencode-go/glm-5.3` | Hidden subagent for second opinions, plan critique, and architecture tradeoffs; temperature 0.3, no step cap. Read-only: allows `read`, `glob`, `grep`, `webfetch`, `question`; denies `edit`, `shell`, `subagent`, `todowrite` |
+| `glm-advisor` | `opencode-go/glm-5.3#advisor` | Hidden subagent for second opinions, plan critique, and architecture tradeoffs. Judges a plan or a decision; may `read`/`glob`/`grep` to verify a claim, and must say which claims it checked. No web, no `question`, no writes, no step cap |
+| `security-advisor` | `opencode-go/glm-5.3#advisor` | Visible read-only auditor for code that already exists: injection, authn/authz gaps, secrets, unsafe defaults, dependency and config risk. Same `read`/`glob`/`grep` allow-list as the advisor, and deliberately no `webfetch`/`websearch` — findings must come from the files rather than an unverified CVE guess |
 | `title`, `summary`, `compaction` | `opencode-go/hy4-flash-free` | Hidden maintenance agents, all on the free model so background work costs nothing |
 
 `deepseek41-flash` and `glm-advisor` previously had step caps (150 and 50).
 They are now recorded as comments in `opencode.jsonc` so the values can be
 restored by uncommenting a line.
+
+### Two review agents, two questions
+
+`glm-advisor` answers "should we do this?" — it judges a plan, a decision, or a
+tradeoff, and the caller inlines the question plus the relevant context.
+
+`security-advisor` answers "is this safe?" — it audits code that already exists
+and is expected to go and look rather than be told.
+
+Splitting them keeps each permission set honest. A merged reviewer needs write
+access to neither and would still have to choose between judging the argument
+and hunting for defects, and would do both badly.
+
+Both are read-only on purpose, and both are denied the channels that let a model
+answer from somewhere other than the repository:
+
+| Denied | Why |
+| --- | --- |
+| `webfetch`, `websearch`, `browser` | The value of a review is judgement about *this* repo. Web access turns "I could not find it" into a plausible-looking guess, and `browser` is a second route to the same thing |
+| `skill` | Skills load instructions that reshape the agent's contract mid-review |
+| `question` | A subagent that asks the user something blocks the parent waiting on it. Only the parent talks to the user |
+| `edit`, `shell`, `subagent`, `todowrite` | An auditor that can change what it audits cannot be trusted to report on it |
+
+`hidden: true` is applied to `glm-advisor` only. It is visibility, not
+restriction — permissions are the boundary. `security-advisor` stays visible so
+its `description` is in the subagent catalog the primary model routes from;
+routing is driven by that description, so a vague one means the agent never fires.
 
 ### Why `title`/`summary`/`compaction`, not `small_model`
 
@@ -80,15 +108,33 @@ to the `title` agent. Setting the three hidden agents directly is the native V2
 form and covers compaction as well. Keep `agents.title.model` if an older tool
 expects `small_model`; do not add `small_model` alongside it.
 
-`request.body` values on an agent are preserved by V2 but not sent with model
-requests, so `glm-advisor`'s `temperature: 0.3` is documentation rather than
-tuning. Sampling settings belong on a model variant.
+### Sampling: model variants, not agent `request`
+
+`request.body` values on an agent are preserved by V2 but **not sent** with model
+requests, so the old `temperature: 0.3` on `glm-advisor` was documentation rather
+than tuning. Sampling settings belong on a variant, which is applied after
+provider and model values and is part of the request.
+
+`opencode.jsonc` defines an `advisor` variant on `opencode-go/glm-5.3`
+(`body.temperature: 0.3`) and `glm-advisor` selects `opencode-go/glm-5.3#advisor`.
+Scoping it to a variant rather than the model is deliberate: `plan` also uses
+`glm-5.3` and keeps its default sampling. Do not put `temperature` on the model
+entry unless both agents should share it.
+
+The variant shows up in `/models` for that model, next to the catalog variants
+(`low`, `high`, `max`). Verify resolution with:
+
+```sh
+opencode api get /api/agent/glm-advisor     # model.variant == "advisor"
+opencode api get /api/model                 # glm-5.3 lists the advisor variant
+```
 
 ## Rolling back
 
 `opencode.dual-agent.jsonc` is the earlier two-agent config
-(`deepseek41-flash` + `glm-advisor`), kept as a fallback. Nothing installs it.
-To roll back:
+(`deepseek41-flash` + `glm-advisor`), kept as a fallback. Nothing installs it. It
+carries the same `advisor` variant, so rolling back does not reintroduce the
+inert `request.body` temperature. To roll back:
 
 ```sh
 cp opencode/opencode.dual-agent.jsonc ~/.config/opencode/opencode.jsonc
