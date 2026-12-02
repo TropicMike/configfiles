@@ -55,6 +55,43 @@ Because the token is substituted on the way in, **edit the placeholder in the
 repo, never the resolved path in the deployed copy** — the next deploy will
 overwrite it.
 
+### Accepted risk: the render does not escape or validate
+
+`install_opencode_config` (`deploy.sh:334-365`) and the render block in
+`deploy.bat` (`97-102`) substitute the vault path into the JSON as literal text,
+then install the result without parsing it. Measured 2026-12-02 by running the
+real `deploy.sh` against a throwaway `HOME`:
+
+| `OBSIDIAN_VAULT` | rendered config | `deploy.sh` |
+| --- | --- | --- |
+| `…/vault` | valid | `INSTALLED`, exit 0 |
+| `…/vault&docs` | valid | `INSTALLED`, exit 0 |
+| `…/vault"quote` | invalid — unterminated string | `INSTALLED`, exit 0 |
+| `…/vault\slash` | invalid — bad escape | `INSTALLED`, exit 0 |
+
+An unparseable config is not an error OpenCode reports: it drops the document
+from the merge list and runs on what is left. A broken *global* config therefore
+means built-in defaults — no `model`, no `default_agent`, no agents, no AI
+memory — with nothing printed anywhere. `verify-config --dir` is what surfaces
+it, and only indirectly: a dropped project document reads as "No project config
+found", while a dropped global one simply disappears from the merge list.
+
+**Left unfixed deliberately.** Reaching it needs a `"` or `\` in a vault
+directory name: legal but rare on POSIX, impossible on Windows, where
+`deploy.bat:94` rewrites every `\` to `/` before rendering and the filesystem
+rejects `"` in a path outright. The realistic route to a broken config is a bad
+edit to the template, and CI parses both `.jsonc` files on every push. `.bak`
+makes recovery one copy. That does not pay for an escape helper, a second
+validator, and two more CI cases.
+
+Reopen it if the deploy starts running unattended, so nobody is present to
+notice a silent success; if the vault path ever comes from anywhere but this
+machine; or if OpenCode starts failing on an unparseable config instead of
+skipping it. The fix is an escape for `\` and `"` inside
+`install_opencode_config`, a parse of the rendered temp file before
+`backup_and_copy`, and one CI case each for `"` on Linux and a real parse
+(rather than `String.Contains`) on Windows.
+
 ## The three-model workflow
 
 `opencode.jsonc` uses OpenCode's native V2 config shape: `agents`, `system`, and

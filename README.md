@@ -138,6 +138,12 @@ Registry files to enable or disable the Windows context menu:
 
 ## Notes
 
+- One accepted risk is recorded rather than fixed: the vault path is substituted
+  into `opencode.jsonc` as literal text and the result is installed unvalidated,
+  so a `"` or `\` in the path would install a config OpenCode silently skips.
+  Unreachable in normal use — see
+  [Accepted risk](opencode/README.md#accepted-risk-the-render-does-not-escape-or-validate)
+  for the measurements and the conditions that would reopen it.
 - Line endings and encodings are enforced via `.gitattributes`:
   - Shell scripts and dotfiles use Unix line endings (LF)
   - Batch files and PowerShell scripts use DOS line endings (CRLF)
