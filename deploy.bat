@@ -180,7 +180,12 @@ if not exist "%vc_bindir%" goto :eof
 if not exist "%vc_repo_src%" goto :eof
 set "vc_tmp=%TEMP%\verify-config-%RANDOM%.cmd"
 > "%vc_tmp%" echo @echo off
+>> "%vc_tmp%" echo where python ^>nul 2^>^&1
+>> "%vc_tmp%" echo if errorlevel 1 goto :use_py
 >> "%vc_tmp%" echo python "%vc_src%" %%*
+>> "%vc_tmp%" echo goto :eof
+>> "%vc_tmp%" echo :use_py
+>> "%vc_tmp%" echo py -3 "%vc_src%" %%*
 if not exist "%vc_shim%" goto :shim_install
 fc /b "%vc_tmp%" "%vc_shim%" >nul 2>&1
 if errorlevel 1 goto :shim_install

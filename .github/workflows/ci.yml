@@ -213,9 +213,18 @@ jobs:
       - name: deploy.sh --dry-run writes nothing
         run: |
           export HOME="$(mktemp -d)"
+          unset XDG_CONFIG_HOME
           ./deploy.sh --dry-run | tee "$RUNNER_TEMP/dry"
           grep -q "WOULD INSTALL $HOME/.aliases" "$RUNNER_TEMP/dry"
           test -z "$(ls -A "$HOME")"
+          # With ~/.opencode/bin present, --dry-run must report WOULD LINK too.
+          mkdir -p "$HOME/.opencode/bin"
+          printf '#!/bin/sh\n' > "$HOME/.opencode/bin/opencode"
+          chmod +x "$HOME/.opencode/bin/opencode"
+          ./deploy.sh --dry-run 2>&1 | tee "$RUNNER_TEMP/dry-oc"
+          grep -q "WOULD LINK $HOME/.opencode/bin/verify-config -> $HOME/.config/opencode/skills/verify-config/scripts/verify_config.py" "$RUNNER_TEMP/dry-oc"
+          test ! -e "$HOME/.opencode/bin/verify-config"
+          test ! -e "$HOME/.config/opencode"
 
       # A symlinked destination must have its target updated and the link
       # itself preserved.

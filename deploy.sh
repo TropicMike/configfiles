@@ -387,10 +387,16 @@ install_opencode_skills() {
 # OpenCode's installer directory, which is normally already on PATH. Skipped on
 # machines where that directory does not exist (e.g. under sudo).
 install_verify_config_link() {
+  local repo_src="$SCRIPT_DIR/opencode/skills/verify-config/scripts/verify_config.py"
   local src="$OPENCODE_DIR/skills/verify-config/scripts/verify_config.py"
   local bindir="$DEPLOY_HOME/.opencode/bin"
   local link="$bindir/verify-config"
-  [ -d "$bindir" ] && [ -f "$src" ] || return 0
+  [ -d "$bindir" ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    [ -f "$repo_src" ] || [ -f "$src" ] || return 0
+  else
+    [ -f "$src" ] || return 0
+  fi
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$src" ]; then
     return 0
   fi

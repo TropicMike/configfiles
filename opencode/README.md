@@ -128,7 +128,7 @@ answer from somewhere other than the repository:
 
 | Denied | Why |
 | --- | --- |
-| `webfetch`, `websearch`, `browser` | The value of a review is judgement about *this* repo. Web access turns "I could not find it" into a plausible-looking guess, and `browser` is a second route to the same thing |
+| `webfetch`, `websearch` | The value of a review is judgement about *this* repo. Web access turns "I could not find it" into a plausible-looking guess |
 | `skill` | Skills load instructions that reshape the agent's contract mid-review |
 | `question` | A subagent that asks the user something blocks the parent waiting on it. Only the parent talks to the user |
 | `edit`, `shell`, `subagent`, `todowrite` | An auditor that can change what it audits cannot be trusted to report on it |
