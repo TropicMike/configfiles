@@ -118,21 +118,27 @@ jobs:
           grep -q "SKIP claude-prompt.json (claude not installed)" /tmp/deploy-out
           test ! -e "$HOME/.claude/settings.json"
           test ! -e "$HOME/.claude/statusline.sh"
+          # Antigravity isn't installed either: nothing may be written to ~/.gemini.
+          grep -q "SKIP GEMINI.md (antigravity not installed)" /tmp/deploy-out
+          test ! -e "$HOME/.gemini/config/GEMINI.md"
           # A stub at the installer's default location (not on PATH) must
           # enable the opencode config deploy.
           mkdir -p "$HOME/.opencode/bin"
           printf '#!/bin/sh\n' > "$HOME/.opencode/bin/opencode"
           chmod +x "$HOME/.opencode/bin/opencode"
-          # A claude stub on PATH must enable the status line and the merge.
+          # Stubs on PATH must enable the Claude and Antigravity deploys.
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/claude"
-          chmod +x "$RUNNER_TEMP/bin/claude"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/agy"
+          chmod +x "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy"
           PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
           test -f "$HOME/.config/opencode/opencode.jsonc"
           jq -e '.statusLine.type == "command"' "$HOME/.claude/settings.json"
           test -f "$HOME/.claude/statusline.sh"
-          # Second run must detect everything as already deployed. Claude is
-          # no longer on PATH here, so this also covers the ~/.claude fallback.
+          test -f "$HOME/.gemini/config/GEMINI.md"
+          # Second run must detect everything as already deployed. Claude and
+          # agy are no longer on PATH here, so this also covers the ~/.claude
+          # and ~/.gemini directory fallbacks.
           out="$(./deploy.sh)"
           echo "$out" | grep -q "UNCHANGED"
 
@@ -320,17 +326,19 @@ jobs:
       # Exercises the Darwin case in deploy.sh (installs .zshrc).
       - name: deploy.sh smoke test
         run: |
-          # Stubs on PATH must enable the opencode config and Claude deploys.
+          # Stubs on PATH must enable the opencode, Claude, and Antigravity deploys.
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/opencode"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/claude"
-          chmod +x "$RUNNER_TEMP/bin/opencode" "$RUNNER_TEMP/bin/claude"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/agy"
+          chmod +x "$RUNNER_TEMP/bin/opencode" "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy"
           PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
           test -f "$HOME/.aliases"
           test -f "$HOME/.emacs"
           test -f "$HOME/.zshrc"
           test -f "$HOME/.config/opencode/opencode.jsonc"
           test -f "$HOME/.claude/statusline.sh"
+          test -f "$HOME/.gemini/config/GEMINI.md"
           # Merge must keep existing settings alongside the statusLine.
           echo '{"model":"opus","statusLine":{"type":"static"}}' > "$HOME/.claude/settings.json"
           ./deploy.sh
@@ -437,14 +445,17 @@ jobs:
           call deploy.bat > "%RUNNER_TEMP%\bat-out1.txt" || exit /b 1
           findstr /c:"SKIP opencode.jsonc (opencode not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP claude-prompt.json (claude not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
+          findstr /c:"SKIP GEMINI.md (antigravity not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           if not exist "%USERPROFILE%\.emacs" exit /b 1
           if not exist "%USERPROFILE%\aliases.bat" exit /b 1
           if exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
           if exist "%USERPROFILE%\.claude\settings.json" exit /b 1
+          if exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
           mkdir "%USERPROFILE%\.opencode\bin"
           echo @echo off > "%USERPROFILE%\.opencode\bin\opencode.exe"
           mkdir "%RUNNER_TEMP%\bat-bin"
           echo @echo off > "%RUNNER_TEMP%\bat-bin\claude.cmd"
+          echo @echo off > "%RUNNER_TEMP%\bat-bin\agy.cmd"
           mkdir "%RUNNER_TEMP%\bat-vault\AI-memory"
           type nul > "%RUNNER_TEMP%\bat-vault\AI-memory\note.md"
           set "PATH=%RUNNER_TEMP%\bat-bin;%PATH%"
@@ -455,6 +466,7 @@ jobs:
           if not exist "%USERPROFILE%\.opencode\bin\verify-config.cmd" exit /b 1
           if not exist "%USERPROFILE%\.claude\statusline.sh" exit /b 1
           if not exist "%USERPROFILE%\.claude\settings.json" exit /b 1
+          if not exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
           call deploy.bat > "%RUNNER_TEMP%\bat-out2.txt" || exit /b 1
           findstr /c:"UNCHANGED" "%RUNNER_TEMP%\bat-out2.txt" >nul || exit /b 1
 

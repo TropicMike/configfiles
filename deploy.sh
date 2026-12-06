@@ -40,8 +40,10 @@ Installs the shared and OS-specific config files from this repo into your
 home directory (root's when run as root/sudo), backing up any file it
 replaces to <file>.bak and skipping files that are already up to date.
 Installs the Claude Code status line and merges claude-prompt.json into
-~/.claude/settings.json (requires jq) when Claude Code is installed, and
-installs the OpenCode config if opencode is installed.
+~/.claude/settings.json (requires jq) when Claude Code is installed,
+installs the OpenCode config if opencode is installed, and installs the
+Antigravity global rules (~/.gemini/config/GEMINI.md) if Antigravity is
+installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -275,6 +277,14 @@ if command -v claude >/dev/null 2>&1 || [ -d "$DEPLOY_HOME/.claude" ]; then
   merge_json "$SCRIPT_DIR/claude-prompt.json" "$DEPLOY_HOME/.claude/settings.json"
 else
   echo "  SKIP claude-prompt.json (claude not installed)"
+fi
+
+# Antigravity global rules: deploy when Antigravity CLI (`agy`) is on PATH
+# or ~/.gemini already exists (e.g. desktop app / IDE install).
+if command -v agy >/dev/null 2>&1 || [ -d "$DEPLOY_HOME/.gemini" ]; then
+  backup_and_copy "$SCRIPT_DIR/antigravity/GEMINI.md" "$DEPLOY_HOME/.gemini/config/GEMINI.md"
+else
+  echo "  SKIP GEMINI.md (antigravity not installed)"
 fi
 
 # OpenCode reads its global config from $XDG_CONFIG_HOME/opencode (default

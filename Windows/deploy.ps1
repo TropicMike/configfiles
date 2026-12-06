@@ -20,8 +20,9 @@ Installs the shared and Windows config files from this repo into
 %USERPROFILE%, backing up any file it replaces to <file>.bak and
 skipping files that are already up to date. Installs the Claude Code
 status line and merges claude-prompt.json into %USERPROFILE%\.claude\settings.json
-when Claude Code is installed, and installs the OpenCode config and skills
-if opencode is installed.
+when Claude Code is installed, installs the OpenCode config and skills
+if opencode is installed, and installs the Antigravity global rules
+(%USERPROFILE%\.gemini\config\GEMINI.md) if Antigravity is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -410,6 +411,15 @@ if ((Get-Command claude -ErrorAction SilentlyContinue) -or
     Merge-JsonFile (Join-Path $repoDir 'claude-prompt.json') (Join-Path $userHome '.claude\settings.json')
 } else {
     Write-Output '  SKIP claude-prompt.json (claude not installed)'
+}
+
+# Antigravity global rules: deploy when Antigravity CLI (`agy`) is on PATH
+# or ~/.gemini already exists (e.g. desktop app / IDE install).
+if ((Get-Command agy -ErrorAction SilentlyContinue) -or
+    (Test-Path -LiteralPath (Join-Path $userHome '.gemini') -PathType Container)) {
+    Copy-ConfigFile (Join-Path $repoDir 'antigravity\GEMINI.md') (Join-Path $userHome '.gemini\config\GEMINI.md')
+} else {
+    Write-Output '  SKIP GEMINI.md (antigravity not installed)'
 }
 
 # OpenCode reads its global config from %XDG_CONFIG_HOME%\opencode, falling
