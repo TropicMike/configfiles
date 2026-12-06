@@ -398,6 +398,7 @@ install_verify_config_link() {
     [ -f "$src" ] || return 0
   fi
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$src" ]; then
+    echo "  UNCHANGED verify-config"
     return 0
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -407,6 +408,10 @@ install_verify_config_link() {
   chmod +x "$src" 2>/dev/null || true
   if ln -sf "$src" "$link"; then
     echo "  LINKED $link -> $src"
+  else
+    echo "  ERROR linking $link -> $src"
+    FAILED=1
+    return 1
   fi
 }
 

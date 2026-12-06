@@ -2,7 +2,7 @@
 
 OpenCode's global configuration and skills, deployed into OpenCode's config
 directory by [`../deploy.sh`](../deploy.sh) (Linux/macOS/Git Bash) and
-[`../deploy.bat`](../deploy.bat) (Windows).
+[`../deploy.bat`](../deploy.bat) / [`../Windows/deploy.ps1`](../Windows/deploy.ps1) (Windows).
 
 The top-level [`README.md`](../README.md) carries the file inventory; this file
 covers how the OpenCode pieces work, what the deploy scripts rewrite on the way
@@ -57,8 +57,8 @@ overwrite it.
 
 ### Accepted risk: the render does not escape or validate
 
-`install_opencode_config` (`deploy.sh:334-365`) and the render block in
-`deploy.bat` (`97-102`) substitute the vault path into the JSON as literal text,
+`install_opencode_config` (`deploy.sh:334-365`) and `Install-OpenCodeConfig` in
+`Windows/deploy.ps1` substitute the vault path into the JSON as literal text,
 then install the result without parsing it. Measured 2026-12-02 by running the
 real `deploy.sh` against a throwaway `HOME`:
 
@@ -78,7 +78,7 @@ found", while a dropped global one simply disappears from the merge list.
 
 **Left unfixed deliberately.** Reaching it needs a `"` or `\` in a vault
 directory name: legal but rare on POSIX, impossible on Windows, where
-`deploy.bat:94` rewrites every `\` to `/` before rendering and the filesystem
+`Windows/deploy.ps1` rewrites every `\` to `/` before rendering and the filesystem
 rejects `"` in a path outright. The realistic route to a broken config is a bad
 edit to the template, and CI parses both `.jsonc` files on every push. `.bak`
 makes recovery one copy. That does not pay for an escape helper, a second
@@ -99,7 +99,7 @@ skipping it. The fix is an escape for `\` and `"` inside
 
 | Agent | Model | Role |
 |-------|-------|------|
-| `build` | `opencode-go/deepseek-v4.1-flash` | Implementation, refactoring, test/build fixes. Also the top-level `model`, so new sessions start here |
+| `build` | `opencode-go/deepseek-v4.1-flash` | Implementation, refactoring, test/build fixes. Shares the top-level `model` used as the default when an agent does not set one |
 | `deepseek41-flash` | `opencode-go/deepseek-v4.1-flash` | The `default_agent`. Orchestrates routine work, dispatches `glm-advisor` when a decision needs judgement and `security-advisor` when code touching trust boundaries changes; no step cap |
 | `plan` | `opencode-go/glm-5.3` | Planning. Its system prompt demands execution-ready output — exact paths, line ranges, verbatim before/after signatures, dependency and build-file changes, copy-pasteable verification — so `build` can implement without re-scanning the codebase. Language-agnostic: it infers the ecosystem from the files it reads |
 | `explore` | `opencode-go/hy4-flash-free` | Repository mapping and symbol lookup at zero cost |
@@ -198,7 +198,7 @@ It answers three questions:
 verify-config                 # report on the shared service's location
 verify-config --dir .         # report on the current directory instead
 verify-config --json          # raw documents and agents
-verify-config --quiet         # exit 1 if a project config shadows the global
+verify-config --quiet         # suppress report; exit 1 if a project config shadows global
 verify-config --help          # usage
 ```
 
@@ -219,7 +219,7 @@ python "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_confi
 | Code | Meaning |
 |------|---------|
 | `0` | Config loaded; no project override (or `--quiet` and none found) |
-| `1` | `--quiet` only: a project config shadows the global one |
+| `1` | `--quiet` only (or `--json --quiet`): a project config shadows the global one |
 | `2` | The script could not query OpenCode (CLI missing, request failed, bad JSON) |
 
 ### Understanding the anchor

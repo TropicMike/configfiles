@@ -61,6 +61,9 @@ elif endpoint.endswith("/api/agent"):
         payload = {"data": [
             {"id": "stub-agent", "mode": "primary", "hidden": False,
              "model": {"id": "stub-model", "providerID": "stubprov"}},
+            {"id": "stub-advisor", "mode": "subagent", "hidden": True,
+             "model": {"id": "stub-model", "providerID": "stubprov",
+                       "variant": "advisor"}},
             {"id": "helper", "mode": "subagent", "hidden": True},
         ]}
 elif endpoint.endswith("/api/model/default"):
@@ -139,73 +142,95 @@ def main():
         print("FAIL: script not found")
         return 1
 
-    stub_dir = tempfile.mkdtemp(prefix="vc-stub-")
-    home = tempfile.mkdtemp(prefix="vc-home-")
-    workdir = tempfile.mkdtemp(prefix="vc-cwd-")
-    write_stub_cli(stub_dir)
-    env = make_env(stub_dir, home, workdir)
+    with tempfile.TemporaryDirectory(prefix="vc-smoke-") as root:
+        stub_dir = os.path.join(root, "stub")
+        home = os.path.join(root, "home")
+        workdir = os.path.join(root, "cwd")
+        os.makedirs(stub_dir)
+        os.makedirs(home)
+        os.makedirs(workdir)
+        write_stub_cli(stub_dir)
+        env = make_env(stub_dir, home, workdir)
 
-    print("\n1. report (stub CLI resolved from PATH)")
-    proc = run([], env, workdir)
-    out = proc.stdout
-    check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
-    if proc.returncode != 0:
-        print(proc.stderr.strip()[:800])
-    check("stub-agent" in out, "agent registry rendered")
-    check("stubprov/stub-model" in out, "agent model resolved")
-    check("global" in out, "global document tagged")
-    check("No project config found" in out, "no false project override")
+        print("\n1. report (stub CLI resolved from PATH)")
+        proc = run([], env, workdir)
+        out = proc.stdout
+        check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+        if proc.returncode != 0:
+            print(proc.stderr.strip()[:800])
+        check("stub-agent" in out, "agent registry rendered")
+        check("stubprov/stub-model" in out, "agent model resolved")
+        check("stubprov/stub-model#advisor" in out, "agent model variant rendered")
+        check("global" in out, "global document tagged")
+        check("No project config found" in out, "no false project override")
 
-    print("\n2. --json")
-    proc = run(["--json"], env, workdir)
-    check(proc.returncode == 0, "exit code 0")
-    try:
-        payload = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        payload = None
-    check(isinstance(payload, dict), "stdout is JSON")
-    if isinstance(payload, dict):
-        check(len(payload.get("documents") or []) == 2, "two documents")
-        check(len(payload.get("agents") or []) == 2, "two agents")
-        model = (payload.get("default_model") or {}).get("id")
-        check(model == "stub-model", "default model resolved (%s)" % model)
+        print("\n2. report with a project config shadowing the global one")
+        proc = run([], make_env(stub_dir, home, workdir,
+                                {"STUB_PROJECT": "1"}), workdir)
+        check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+        check("PROJECT OVERRIDE" in proc.stdout, "override reported")
 
-    print("\n3. --quiet with a project config shadowing the global one")
-    proc = run(["--quiet"], make_env(stub_dir, home, workdir,
-                                     {"STUB_PROJECT": "1"}), workdir)
-    check(proc.returncode == 1, "exit code 1 (got %d)" % proc.returncode)
-    check("PROJECT OVERRIDE" in proc.stdout, "override reported")
+        print("\n3. --json")
+        proc = run(["--json"], env, workdir)
+        check(proc.returncode == 0, "exit code 0")
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            payload = None
+        check(isinstance(payload, dict), "stdout is JSON")
+        if isinstance(payload, dict):
+            check(len(payload.get("documents") or []) == 2, "two documents")
+            check(len(payload.get("agents") or []) == 3, "three agents")
+            model = (payload.get("default_model") or {}).get("id")
+            check(model == "stub-model", "default model resolved (%s)" % model)
 
-    print("\n4. --quiet with no override")
-    proc = run(["--quiet"], env, workdir)
-    check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+        print("\n4. --quiet with a project config shadowing the global one")
+        proc = run(["--quiet"], make_env(stub_dir, home, workdir,
+                                         {"STUB_PROJECT": "1"}), workdir)
+        check(proc.returncode == 1, "exit code 1 (got %d)" % proc.returncode)
+        check(proc.stdout == "", "stdout suppressed in --quiet mode")
 
-    print("\n5. no CLI on PATH")
-    proc = run([], make_env(None, home, workdir), workdir)
-    check(proc.returncode == 2, "exit code 2 (got %d)" % proc.returncode)
-    check("cannot find the `opencode` CLI" in proc.stderr,
-          "clear error instead of a traceback")
-    check("Traceback" not in proc.stderr, "no traceback")
+        print("\n5. --quiet with no override")
+        proc = run(["--quiet"], env, workdir)
+        check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+        check(proc.stdout == "", "stdout suppressed in --quiet mode")
 
-    print("\n6. --help")
-    proc = run(["--help"], env, workdir)
-    check(proc.returncode == 0, "exit code 0")
-    check("verify_config.py" in proc.stdout, "usage printed")
+        print("\n6. --json --quiet with override")
+        proc = run(["--json", "--quiet"], make_env(stub_dir, home, workdir,
+                                                   {"STUB_PROJECT": "1"}), workdir)
+        check(proc.returncode == 1, "exit code 1 (got %d)" % proc.returncode)
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            payload = None
+        check(isinstance(payload, dict), "stdout is JSON")
 
-    print("\n7. --dir (standalone mode derives agents from documents)")
-    proc = run(["--dir", workdir], env, workdir)
-    check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
-    check("standalone server bound to --dir" in proc.stdout,
-          "standalone mode reported")
-    check("Agents (derived from the loaded documents)" in proc.stdout,
-          "derived agents section rendered")
-    check("stub-agent" in proc.stdout and "stubprov/stub-model" in proc.stdout,
-          "derived agent model resolved")
+        print("\n7. no CLI on PATH")
+        proc = run([], make_env(None, home, workdir), workdir)
+        check(proc.returncode == 2, "exit code 2 (got %d)" % proc.returncode)
+        check("cannot find the `opencode` CLI" in proc.stderr,
+              "clear error instead of a traceback")
+        check("Traceback" not in proc.stderr, "no traceback")
 
-    print("\n8. unknown option")
-    proc = run(["--bogus-flag"], env, workdir)
-    check(proc.returncode == 2, "exit code 2 (got %d)" % proc.returncode)
-    check("Traceback" not in proc.stderr, "no traceback")
+        print("\n8. --help")
+        proc = run(["--help"], env, workdir)
+        check(proc.returncode == 0, "exit code 0")
+        check("verify_config.py" in proc.stdout, "usage printed")
+
+        print("\n9. --dir (standalone mode derives agents from documents)")
+        proc = run(["--dir", workdir], env, workdir)
+        check(proc.returncode == 0, "exit code 0 (got %d)" % proc.returncode)
+        check("standalone server bound to --dir" in proc.stdout,
+              "standalone mode reported")
+        check("Agents (derived from the loaded documents)" in proc.stdout,
+              "derived agents section rendered")
+        check("stub-agent" in proc.stdout and "stubprov/stub-model" in proc.stdout,
+              "derived agent model resolved")
+
+        print("\n10. unknown option")
+        proc = run(["--bogus-flag"], env, workdir)
+        check(proc.returncode == 2, "exit code 2 (got %d)" % proc.returncode)
+        check("Traceback" not in proc.stderr, "no traceback")
 
     print()
     if failures:

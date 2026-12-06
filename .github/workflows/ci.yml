@@ -97,6 +97,11 @@ jobs:
           # A missing middle field doesn't shift the ones after it.
           out="$(echo '{"workspace":{"current_dir":"/"},"context_window":{"used_percentage":50}}' | render)"
           test "$out" = "$me:/ | Ctx:50%"
+          # Windows backslash paths extract the leaf dir and recognize USERPROFILE as ~.
+          out="$(echo '{"workspace":{"current_dir":"C:\\srv\\my proj"},"model":{"display_name":"Opus"}}' | render)"
+          test "$out" = "$me:my proj | Opus"
+          out="$(echo '{"workspace":{"current_dir":"C:\\Users\\demo\\"},"model":{"display_name":"Opus"}}' | USERPROFILE='C:\Users\demo' render)"
+          test "$out" = "$me:~ | Opus"
 
       # Runs first among the behavior tests so ~/.aliases and ~/.bashrc exist
       # for the source checks below (the rc files source ~/.aliases).
@@ -331,8 +336,8 @@ jobs:
           ./deploy.sh
           jq -e '.model == "opus" and .statusLine.type == "command"' "$HOME/.claude/settings.json"
 
-      # Runs the Darwin-only branches for real: ls -G aliases, Emacs.app
-      # detection, and the xcrun LIBRARY_PATH export in .zshrc.
+      # Runs the Darwin-only branches for real: ls -G aliases and the xcrun
+      # LIBRARY_PATH export in .zshrc.
       - name: source .aliases and .zshrc in macOS zsh
         run: |
           zsh -c 'source "$HOME/.aliases" && type ipa >/dev/null && type rmbak >/dev/null && alias ls | grep -q -- "-G"'
@@ -417,6 +422,8 @@ jobs:
           findstr /c:"WOULD INSTALL" "%RUNNER_TEMP%\bat-dry.txt" >nul || exit /b 1
           if exist "%USERPROFILE%\.emacs" exit /b 1
           if exist "%USERPROFILE%\aliases.bat" exit /b 1
+          call deploy.bat --bogus-flag 2>nul
+          if not errorlevel 2 exit /b 1
 
       - name: deploy.bat smoke test
         shell: cmd
@@ -439,7 +446,7 @@ jobs:
           mkdir "%RUNNER_TEMP%\bat-vault\AI-memory"
           type nul > "%RUNNER_TEMP%\bat-vault\AI-memory\note.md"
           set "PATH=%RUNNER_TEMP%\bat-bin;%PATH%"
-          set "OBSIDIAN_VAULT=%RUNNER_TEMP%\bat-vault"
+          set "OBSIDIAN_VAULT=%RUNNER_TEMP%\bat-vault\"
           call deploy.bat || exit /b 1
           if not exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
           if not exist "%USERPROFILE%\.config\opencode\skills\verify-config\scripts\verify_config.py" exit /b 1
@@ -458,4 +465,9 @@ jobs:
           $oc = Get-Content (Join-Path $homeDir '.config\opencode\opencode.jsonc') -Raw
           $expectedVault = (Join-Path $env:RUNNER_TEMP 'bat-vault\AI-memory\*.md') -replace '\\', '/'
           if (-not $oc.Contains($expectedVault)) { throw "expected vault glob $expectedVault not found" }
+          if ($oc.Contains('//AI-memory/')) { throw 'trailing slash in OBSIDIAN_VAULT was not trimmed' }
+          $shim = Get-Content (Join-Path $homeDir '.opencode\bin\verify-config.cmd') -Raw
+          if ($shim.IndexOf('where py') -lt 0 -or $shim.IndexOf('where py') -gt $shim.IndexOf('python ')) {
+            throw 'verify-config.cmd should check py before python'
+          }
 

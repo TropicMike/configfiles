@@ -74,18 +74,18 @@ if [ -d "$_cfg_repo/.git" ]; then
          [ -z "$(find "$_cfg_repo/.git/FETCH_HEAD" -mmin -60 2>/dev/null)" ]; then
         _tries=3
         while [ "$_tries" -gt 0 ]; do
-          git -C "$_cfg_repo" fetch -q 2>/dev/null && break
+          GIT_TERMINAL_PROMPT=0 git -C "$_cfg_repo" fetch -q 2>/dev/null && break
           _tries=$(( _tries - 1 ))
           [ "$_tries" -gt 0 ] && sleep 30
         done
         [ "$_tries" -gt 0 ] || _ready=0
       fi
       if [ "$_ready" -eq 1 ]; then
-        # Compare against the remote's default branch (origin/HEAD, set at
-        # clone time) rather than hardcoding master, so a rename to main keeps
-        # working; fall back to origin/master if origin/HEAD isn't set.
-        _n="$(git -C "$_cfg_repo" rev-list --count HEAD..origin/HEAD 2>/dev/null ||
-              git -C "$_cfg_repo" rev-list --count HEAD..origin/master 2>/dev/null)"
+        # Compare against the tracked upstream (@{u}), falling back to
+        # origin/HEAD then origin/main if no upstream is configured.
+        _n="$(git -C "$_cfg_repo" rev-list --count 'HEAD..@{u}' 2>/dev/null ||
+              git -C "$_cfg_repo" rev-list --count HEAD..origin/HEAD 2>/dev/null ||
+              git -C "$_cfg_repo" rev-list --count HEAD..origin/main 2>/dev/null)"
         [ "${_n:-0}" -gt 0 ] &&
           echo "configfiles: ${_n} new commit(s) upstream — run: git -C $_cfg_repo pull && $_cfg_repo/deploy.sh"
       fi

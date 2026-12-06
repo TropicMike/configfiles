@@ -17,9 +17,9 @@ When modifying files:
   - Shell scripts and dotfiles use Unix line endings (LF)
   - Batch files and PowerShell scripts use DOS line endings (CRLF)
   - Registry files use UTF-16 encoding with BOM
-- Keep `Windows/Microsoft.PowerShell_profile.ps1` compatible with Windows PowerShell 5.1
+- Keep `Windows/Microsoft.PowerShell_profile.ps1` and `Windows/deploy.ps1` compatible with Windows PowerShell 5.1
 - Maintain existing alias naming conventions and patterns
-- `deploy.sh` and `deploy.bat` are meant to behave alike (backup to `.bak`, skip unchanged, atomic install, exit 1 on failure); change both together
+- `deploy.sh` and `deploy.bat` (which delegates to `Windows/deploy.ps1`) are meant to behave alike (backup to `.bak`, skip unchanged, atomic install, exit 1 on failure); change both together
 - `deploy.sh` may be sourced from bash or zsh: never `exit` or set traps on the sourced path
 - CI (`.github/workflows/ci.yml`) runs shellcheck, bash/zsh syntax + source checks, `deploy.sh` behavior tests on both Linux and macOS runners (the macOS job exercises the Darwin-only branches), `deploy.bat` smoke tests on Windows, PSScriptAnalyzer, and the cross-platform `verify-config` smoke test (`tests/verify_config_smoke.py`, on Linux, macOS, and Windows) on every push — new shell files should be added to those checks
 

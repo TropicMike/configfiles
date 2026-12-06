@@ -23,8 +23,16 @@ IFS=$'\x1f' read -r cwd model cost ctx < <(jq -r '[
 ctx="${ctx%$'\r'}"
 [ -n "$cwd" ] || exit 0
 
+# Normalize Windows backslashes so leaf extraction and home detection work
+# under Git Bash on Windows as well as Linux/macOS.
+cwd="${cwd//\\//}"
+cwd="${cwd%/}"
+[ -n "$cwd" ] || cwd="/"
+
 # Show ~ for the home directory, like \W / %1~ in the shell prompts.
-if [ "$cwd" = "$HOME" ]; then
+_up="${USERPROFILE:-}"
+_up="${_up//\\//}"
+if [ "$cwd" = "${HOME%/}" ] || { [ -n "$_up" ] && [ "$cwd" = "${_up%/}" ]; }; then
   dir="~"
 else
   dir="${cwd##*/}"

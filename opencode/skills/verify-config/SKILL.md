@@ -49,7 +49,7 @@ Flags:
 | --- | --- |
 | `--dir <path>` | Inspect that directory via a standalone server |
 | `--json` | Raw documents and agents, for further processing |
-| `--quiet` | Exit 1 if a project config shadows the global one, else 0 |
+| `--quiet` | Suppress report; exit 1 if a project config shadows the global one, else 0 |
 | `--help` | Usage |
 
 An unrecognised option is a usage error: the script prints the usage line to

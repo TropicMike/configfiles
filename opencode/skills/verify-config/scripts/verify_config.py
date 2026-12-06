@@ -10,7 +10,7 @@ Usage:
     verify_config.py            report on the shared service's location
     verify_config.py --dir .    report on the current directory instead
     verify_config.py --json     raw JSON (config documents + agents)
-    verify_config.py --quiet    exit 1 if a project config shadows the global one
+    verify_config.py --quiet    suppress report; exit 1 if a project config shadows global
 
 `opencode api` binds to the shared background service, whose location is fixed
 when that service starts -- it does NOT follow your current directory. For a
@@ -23,14 +23,12 @@ and XDG_DATA_HOME are honoured when set.
 """
 
 import argparse
+from collections import deque
 import json
 import os
 import shutil
 import subprocess
 import sys
-
-TARGET_DIR = None
-STANDALONE = False
 
 
 def xdg_dir(env_var, default):
@@ -87,17 +85,10 @@ def find_opencode():
     return fallback if os.path.isfile(fallback) else None
 
 
-def opencode_command(path):
+def opencode_command(exe, path, standalone=False):
     """Build the argv for `opencode api get <path>` on this platform."""
-    exe = find_opencode()
-    if exe is None:
-        raise RuntimeError(
-            "cannot find the `opencode` CLI on PATH (looked for opencode, "
-            "opencode.exe, opencode.cmd, opencode.bat, opencode.ps1 and "
-            "~/.opencode/bin). Install OpenCode, or put its install "
-            "directory on PATH.")
     args = ["api", "get", path]
-    if STANDALONE:
+    if standalone:
         args.append("--standalone")
     if exe.lower().endswith(".ps1"):
         # A PowerShell shim cannot be executed directly; run it via its host.
@@ -108,12 +99,12 @@ def opencode_command(path):
     return [exe] + args
 
 
-def api(path):
-    cmd = opencode_command(path)
+def api(exe, path, standalone=False, target_dir=None):
+    cmd = opencode_command(exe, path, standalone=standalone)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
-                              cwd=TARGET_DIR or None)
+                              cwd=target_dir or None)
     except OSError as exc:
         raise RuntimeError(f"could not run `{cmd[0]}`: {exc}") from exc
     if proc.returncode != 0:
@@ -129,16 +120,18 @@ def api(path):
 
 
 def model_ref(model):
-    """Normalise a model reference to 'provider/model' regardless of shape."""
+    """Normalise a model reference to 'provider/model[#variant]' regardless of shape."""
     if not model:
         return None
     if isinstance(model, str):
         return model
     prov = model.get("providerID") or ""
     mid = model.get("model") or model.get("modelID") or model.get("id") or ""
-    if not prov and "/" in mid:
-        return mid
-    return f"{prov}/{mid}".strip("/")
+    ref = mid if (not prov and "/" in mid) else f"{prov}/{mid}".strip("/")
+    variant = model.get("variant")
+    if ref and variant and "#" not in ref:
+        ref = f"{ref}#{variant}"
+    return ref or None
 
 
 def section(title):
@@ -175,8 +168,6 @@ def derive_agents(documents):
 
 
 def main():
-    global TARGET_DIR, STANDALONE
-
     parser = argparse.ArgumentParser(
         prog="verify_config.py",
         description=__doc__,
@@ -187,20 +178,31 @@ def main():
     parser.add_argument("--json", action="store_true",
                         help="print raw JSON (documents, agents, default_model)")
     parser.add_argument("--quiet", action="store_true",
-                        help="exit 1 if a project config shadows the global one")
+                        help="suppress report; exit 1 if a project config shadows global")
     args = parser.parse_args()
 
+    target_dir = None
+    standalone = False
     if args.dir is not None:
-        TARGET_DIR = os.path.abspath(os.path.expanduser(args.dir))
-        STANDALONE = True
+        target_dir = os.path.abspath(os.path.expanduser(args.dir))
+        standalone = True
 
     json_mode = args.json
     quiet = args.quiet
 
+    exe = find_opencode()
+    if exe is None:
+        print(red(
+            "error: cannot find the `opencode` CLI on PATH (looked for opencode, "
+            "opencode.exe, opencode.cmd, opencode.bat, opencode.ps1 and "
+            "~/.opencode/bin). Install OpenCode, or put its install "
+            "directory on PATH."), file=sys.stderr)
+        return 2
+
     try:
-        cfg = api("/api/config")
-        agents_doc = api("/api/agent")
-        default_model = api("/api/model/default")
+        cfg = api(exe, "/api/config", standalone=standalone, target_dir=target_dir)
+        agents_doc = api(exe, "/api/agent", standalone=standalone, target_dir=target_dir)
+        default_model = api(exe, "/api/model/default", standalone=standalone, target_dir=target_dir)
     except RuntimeError as exc:
         print(red(f"error: {exc}"), file=sys.stderr)
         return 2
@@ -211,18 +213,27 @@ def main():
         or agents_doc.get("location", {}).get("directory") \
         or os.getcwd()
 
+    overrides = [
+        doc.get("path")
+        for doc in documents
+        if doc.get("path") is not None and norm_path(doc.get("path")) not in GLOBAL_FILES
+    ]
+
     if json_mode:
         print(json.dumps({"directory": directory,
                           "documents": documents,
                           "agents": agents,
                           "default_model": default_model.get("data")},
                          indent=2))
-        return 0
+        return 1 if (quiet and overrides) else 0
+
+    if quiet:
+        return 1 if overrides else 0
 
     # ---- header -----------------------------------------------------
     print(bold("OpenCode effective configuration"))
     print(f"  directory : {cyan(directory)}")
-    if STANDALONE:
+    if standalone:
         print(f"  mode      : {dim('standalone server bound to --dir')}")
     elif os.path.abspath(os.getcwd()) != os.path.abspath(directory):
         print(f"  {yellow('note')}      : shared service lives in {directory}, "
@@ -238,7 +249,6 @@ def main():
     if not documents:
         print(yellow("  no config documents loaded"))
 
-    overrides = []
     for i, doc in enumerate(documents):
         path = doc.get("path")
         info = doc.get("info") or {}
@@ -250,7 +260,6 @@ def main():
             tag = green("global")
         elif is_project:
             tag = yellow("PROJECT OVERRIDE")
-            overrides.append(path)
         else:
             tag = dim("built-in")
 
@@ -270,21 +279,23 @@ def main():
     # ---- agents -----------------------------------------------------
     if agents:
         section("Agents (live registry)")
-        width = max((len(a.get("id", "")) for a in agents), default=10)
+        rows = []
         for a in sorted(agents, key=lambda x: (x.get("hidden", False), x.get("id", ""))):
             ref = model_ref(a.get("model"))
-            hidden = a.get("hidden")
-            mode = a.get("mode") or "?"
-            if ref:
-                shown = cyan(ref)
-            else:
-                shown = dim("inherits session model")
+            plain = ref if ref else "inherits session model"
+            shown = cyan(plain) if ref else dim(plain)
             marks = []
-            if hidden:
+            if a.get("hidden"):
                 marks.append(dim("hidden"))
+            mode = a.get("mode") or "?"
             if mode:
                 marks.append(dim(mode))
-            print(f"  {a.get('id', ''):<{width}}  {shown:<32} {' '.join(marks)}")
+            rows.append((a.get("id", ""), plain, shown, marks))
+        width = max((len(r[0]) for r in rows), default=10)
+        mwidth = max((len(r[1]) for r in rows), default=24)
+        for name, plain, shown, marks in rows:
+            pad = " " * (mwidth - len(plain))
+            print(f"  {name:<{width}}  {shown}{pad}  {' '.join(marks)}")
     else:
         section("Agents (derived from the loaded documents)")
         print(dim("  the standalone registry is empty, so these are what the"))
@@ -292,17 +303,23 @@ def main():
         declared, top_model = derive_agents(documents)
         if not declared:
             print(yellow("  no agent definitions found"))
-        width = max((len(n) for n in declared), default=10)
+        rows = []
         for name in sorted(declared, key=lambda n: (declared[n].get("hidden") is True, n)):
             spec = declared[name]
             ref = spec.get("model")
-            shown = cyan(ref) if ref else dim(f"top-level model ({top_model or 'unset'})")
+            plain = ref if ref else f"top-level model ({top_model or 'unset'})"
+            shown = cyan(plain) if ref else dim(plain)
             marks = []
             if spec.get("hidden"):
                 marks.append(dim("hidden"))
             if spec.get("mode"):
                 marks.append(dim(spec["mode"]))
-            print(f"  {name:<{width}}  {shown:<32} {' '.join(marks)}")
+            rows.append((name, plain, shown, marks))
+        width = max((len(r[0]) for r in rows), default=10)
+        mwidth = max((len(r[1]) for r in rows), default=24)
+        for name, plain, shown, marks in rows:
+            pad = " " * (mwidth - len(plain))
+            print(f"  {name:<{width}}  {shown}{pad}  {' '.join(marks)}")
 
     # ---- diagnosis --------------------------------------------------
     section("Diagnosis")
@@ -316,7 +333,7 @@ def main():
 
     # stale session note
     try:
-        sessions = api("/api/session")
+        sessions = api(exe, "/api/session", standalone=standalone, target_dir=target_dir)
         items = sessions.get("data") if isinstance(sessions, dict) else sessions
         items = items or []
         if items:
@@ -328,8 +345,8 @@ def main():
     # ---- recent warnings -------------------------------------------
     if os.path.exists(LOG):
         try:
-            with open(LOG, "r", errors="replace") as fh:
-                tail = fh.readlines()[-400:]
+            with open(LOG, "r", encoding="utf-8", errors="replace") as fh:
+                tail = list(deque(fh, maxlen=400))
         except OSError:
             tail = []
         hits = [ln.rstrip() for ln in tail
@@ -343,8 +360,6 @@ def main():
             print(green("  none"))
 
     print()
-    if quiet:
-        return 1 if overrides else 0
     return 0
 
 

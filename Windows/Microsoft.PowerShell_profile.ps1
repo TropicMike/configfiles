@@ -63,7 +63,13 @@ function prompt {
     Write-Host "$env:USERNAME@" -NoNewline -ForegroundColor $script:promptUserColor
     Write-Host $env:COMPUTERNAME -NoNewline -ForegroundColor Yellow
     Write-Host ':' -NoNewline
-    $dir = Split-Path -Path (Get-Location).Path -Leaf
+    $loc = (Get-Location).Path
+    if ($loc -eq $HOME) {
+        $dir = '~'
+    } else {
+        $dir = Split-Path -Path $loc -Leaf
+        if (-not $dir) { $dir = $loc }
+    }
     Write-Host $dir -NoNewline -ForegroundColor Blue
     return '> '
 }
@@ -71,35 +77,38 @@ function prompt {
 # Check whether the configfiles repo has new upstream commits and print a
 # pull + deploy reminder (mirrors the check in .aliases). To avoid delaying
 # shell startup with a network round-trip, compare against the refs from the
-# LAST fetch (instant), then kick off a detached background fetch so the next
-# shell sees fresh refs. Like .aliases, the fetch is retried with backoff (3
-# attempts, 30s apart) because the network may not be up yet right after
-# sleep/wake. No-op on machines without the repo cloned.
+# LAST fetch (instant), then kick off a detached background fetch (only when
+# FETCH_HEAD is missing or >60m old) so the next shell sees fresh refs. Like
+# .aliases, the fetch is retried with backoff (3 attempts, 30s apart) because
+# the network may not be up yet right after sleep/wake. No-op on machines
+# without the repo cloned.
 $cfgRepo = Join-Path $HOME 'Repos\configfiles'
 if (-not (Test-Path (Join-Path $cfgRepo '.git'))) { $cfgRepo = 'C:\Repos\configfiles' }
 if ((Test-Path (Join-Path $cfgRepo '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
-    # Compare against the remote's default branch (origin/HEAD, set at clone
-    # time) rather than hardcoding master, so a rename to main keeps working;
-    # fall back to origin/master if origin/HEAD isn't set. One git call in the
-    # common case, since this runs synchronously at startup.
-    $n = git -C $cfgRepo rev-list --count HEAD..origin/HEAD 2>$null
-    if ($LASTEXITCODE -ne 0) { $n = git -C $cfgRepo rev-list --count HEAD..origin/master 2>$null }
-    if ([int]$n -gt 0) {
+    # Compare against the tracked upstream (@{u}), falling back to origin/HEAD
+    # then origin/main if no upstream is configured. One git call in the common
+    # case, since this runs synchronously at startup.
+    $n = git -C $cfgRepo rev-list --count 'HEAD..@{u}' 2>$null
+    if ($LASTEXITCODE -ne 0) { $n = git -C $cfgRepo rev-list --count HEAD..origin/HEAD 2>$null }
+    if ($LASTEXITCODE -ne 0) { $n = git -C $cfgRepo rev-list --count HEAD..origin/main 2>$null }
+    if ($LASTEXITCODE -eq 0 -and [int]$n -gt 0) {
         Write-Host "configfiles: $n new commit(s) upstream - run: git -C `"$cfgRepo`" pull; & `"$cfgRepo\deploy.bat`"" -ForegroundColor Yellow
     }
-    # The retry loop runs in a hidden child PowerShell of the same edition.
-    # It's passed via -EncodedCommand (base64, no spaces) because
-    # Start-Process joins -ArgumentList with spaces without quoting, which
-    # would split a repo path like C:\Users\First Last\Repos\configfiles.
-    $repoLiteral = "'" + ($cfgRepo -replace "'", "''") + "'"
-    # Same treatment for FETCH_HEAD, but built from $cfgRepo: $repoLiteral
-    # already carries its quotes, so Join-Path on it would produce
-    # 'C:\...'\.git\FETCH_HEAD, which Test-Path never finds -- the fetch would
-    # then run on every shell and the throttle below would do nothing.
-    $fetchHeadLiteral = "'" + ((Join-Path $cfgRepo '.git\FETCH_HEAD') -replace "'", "''") + "'"
-    $fetch = "`$fh = $fetchHeadLiteral; if (-not (Test-Path -LiteralPath `$fh) -or (Get-Item -LiteralPath `$fh).LastWriteTime -lt (Get-Date).AddMinutes(-60)) { for (`$i = 3; `$i -gt 0; `$i--) { git -C $repoLiteral fetch -q 2>`$null; if (`$LASTEXITCODE -eq 0) { break }; if (`$i -gt 1) { Start-Sleep -Seconds 30 } } }"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fetch))
-    if ($PSVersionTable.PSEdition -eq 'Core') { $psExe = Join-Path $PSHOME 'pwsh.exe' } else { $psExe = Join-Path $PSHOME 'powershell.exe' }
-    Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded -WindowStyle Hidden
+    # Check FETCH_HEAD freshness here before spawning a background PowerShell so
+    # terminals opened within the 60-minute window pay zero process-launch cost.
+    $fetchHead = Join-Path $cfgRepo '.git\FETCH_HEAD'
+    $needsFetch = (-not (Test-Path -LiteralPath $fetchHead)) -or
+                  ((Get-Item -LiteralPath $fetchHead).LastWriteTime -lt (Get-Date).AddMinutes(-60))
+    if ($needsFetch) {
+        # The retry loop runs in a hidden child PowerShell of the same edition.
+        # It's passed via -EncodedCommand (base64, no spaces) because
+        # Start-Process joins -ArgumentList with spaces without quoting, which
+        # would split a repo path like C:\Users\First Last\Repos\configfiles.
+        $repoLiteral = "'" + ($cfgRepo -replace "'", "''") + "'"
+        $fetch = "`$env:GIT_TERMINAL_PROMPT = '0'; for (`$i = 3; `$i -gt 0; `$i--) { git -C $repoLiteral fetch -q 2>`$null; if (`$LASTEXITCODE -eq 0) { break }; if (`$i -gt 1) { Start-Sleep -Seconds 30 } }"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fetch))
+        if ($PSVersionTable.PSEdition -eq 'Core') { $psExe = Join-Path $PSHOME 'pwsh.exe' } else { $psExe = Join-Path $PSHOME 'powershell.exe' }
+        Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded -WindowStyle Hidden
+    }
 }
-Remove-Variable -Name cfgRepo, n, repoLiteral, fetchHeadLiteral, fetch, encoded, psExe -ErrorAction SilentlyContinue
+Remove-Variable -Name cfgRepo, n, fetchHead, needsFetch, repoLiteral, fetch, encoded, psExe -ErrorAction SilentlyContinue
