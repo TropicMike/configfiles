@@ -424,6 +424,8 @@ jobs:
           if exist "%USERPROFILE%\aliases.bat" exit /b 1
           call deploy.bat --bogus-flag 2>nul
           if not errorlevel 2 exit /b 1
+          if errorlevel 3 exit /b 1
+          exit /b 0
 
       - name: deploy.bat smoke test
         shell: cmd
