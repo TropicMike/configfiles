@@ -51,10 +51,11 @@ jobs:
           zsh -n .aliases
           zsh -n MacOS/.zshrc
 
-      # opencode.jsonc and its dual-agent backup may gain // or /* */ comments
-      # (JSONC), which jq rejects, so comments outside strings are stripped
-      # before validating. The backup is checked too: a rollback config that
-      # does not parse would only be discovered on the day it is needed.
+      # opencode.jsonc, its dual-agent backup, and zed/settings.json use // or
+      # /* */ comments (JSONC), which jq rejects, so comments outside strings
+      # are stripped before validating. The backup is checked too: a rollback
+      # config that does not parse would only be discovered on the day it is
+      # needed.
       - name: JSON config validity
         run: |
           jq empty claude-prompt.json
@@ -66,7 +67,7 @@ jobs:
           print(pat.sub(lambda m: m.group(0) if m.group(0).startswith("\"") else "", s))
           '
           }
-          for f in opencode/opencode.jsonc opencode/opencode.dual-agent.jsonc; do
+          for f in opencode/opencode.jsonc opencode/opencode.dual-agent.jsonc zed/settings.json; do
             if ! strip_jsonc < "$f" | jq empty; then
               echo "invalid JSONC: $f"
               exit 1
@@ -121,24 +122,29 @@ jobs:
           # Antigravity isn't installed either: nothing may be written to ~/.gemini.
           grep -q "SKIP GEMINI.md (antigravity not installed)" /tmp/deploy-out
           test ! -e "$HOME/.gemini/config/GEMINI.md"
+          # Zed isn't installed either: nothing may be written to ~/.config/zed.
+          grep -q "SKIP zed/settings.json (zed not installed)" /tmp/deploy-out
+          test ! -e "$HOME/.config/zed/settings.json"
           # A stub at the installer's default location (not on PATH) must
           # enable the opencode config deploy.
           mkdir -p "$HOME/.opencode/bin"
           printf '#!/bin/sh\n' > "$HOME/.opencode/bin/opencode"
           chmod +x "$HOME/.opencode/bin/opencode"
-          # Stubs on PATH must enable the Claude and Antigravity deploys.
+          # Stubs on PATH must enable the Claude, Antigravity, and Zed deploys.
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/claude"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/agy"
-          chmod +x "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/zed"
+          chmod +x "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy" "$RUNNER_TEMP/bin/zed"
           PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
           test -f "$HOME/.config/opencode/opencode.jsonc"
           jq -e '.statusLine.type == "command"' "$HOME/.claude/settings.json"
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
-          # Second run must detect everything as already deployed. Claude and
-          # agy are no longer on PATH here, so this also covers the ~/.claude
-          # and ~/.gemini directory fallbacks.
+          test -f "$HOME/.config/zed/settings.json"
+          # Second run must detect everything as already deployed. Claude, agy,
+          # and zed are no longer on PATH here, so this also covers the
+          # ~/.claude, ~/.gemini, and ~/.config/zed directory fallbacks.
           out="$(./deploy.sh)"
           echo "$out" | grep -q "UNCHANGED"
 
@@ -326,12 +332,13 @@ jobs:
       # Exercises the Darwin case in deploy.sh (installs .zshrc).
       - name: deploy.sh smoke test
         run: |
-          # Stubs on PATH must enable the opencode, Claude, and Antigravity deploys.
+          # Stubs on PATH must enable the opencode, Claude, Antigravity, and Zed deploys.
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/opencode"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/claude"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/agy"
-          chmod +x "$RUNNER_TEMP/bin/opencode" "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy"
+          printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/zed"
+          chmod +x "$RUNNER_TEMP/bin/opencode" "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy" "$RUNNER_TEMP/bin/zed"
           PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
           test -f "$HOME/.aliases"
           test -f "$HOME/.emacs"
@@ -339,6 +346,7 @@ jobs:
           test -f "$HOME/.config/opencode/opencode.jsonc"
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
+          test -f "$HOME/.config/zed/settings.json"
           # Merge must keep existing settings alongside the statusLine.
           echo '{"model":"opus","statusLine":{"type":"static"}}' > "$HOME/.claude/settings.json"
           ./deploy.sh
@@ -425,6 +433,7 @@ jobs:
         run: |
           set "USERPROFILE=%RUNNER_TEMP%\bat-dry-home"
           mkdir "%USERPROFILE%"
+          set "APPDATA=%USERPROFILE%\AppData\Roaming"
           call deploy.bat --help >nul || exit /b 1
           call deploy.bat --dry-run > "%RUNNER_TEMP%\bat-dry.txt" || exit /b 1
           findstr /c:"WOULD INSTALL" "%RUNNER_TEMP%\bat-dry.txt" >nul || exit /b 1
@@ -441,21 +450,25 @@ jobs:
           set "USERPROFILE=%RUNNER_TEMP%\bat-home"
           mkdir "%USERPROFILE%"
           set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
+          set "APPDATA=%USERPROFILE%\AppData\Roaming"
           set "XDG_CONFIG_HOME="
           call deploy.bat > "%RUNNER_TEMP%\bat-out1.txt" || exit /b 1
           findstr /c:"SKIP opencode.jsonc (opencode not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP claude-prompt.json (claude not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP GEMINI.md (antigravity not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
+          findstr /c:"SKIP zed/settings.json (zed not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           if not exist "%USERPROFILE%\.emacs" exit /b 1
           if not exist "%USERPROFILE%\aliases.bat" exit /b 1
           if exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
           if exist "%USERPROFILE%\.claude\settings.json" exit /b 1
           if exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
+          if exist "%APPDATA%\Zed\settings.json" exit /b 1
           mkdir "%USERPROFILE%\.opencode\bin"
           echo @echo off > "%USERPROFILE%\.opencode\bin\opencode.exe"
           mkdir "%RUNNER_TEMP%\bat-bin"
           echo @echo off > "%RUNNER_TEMP%\bat-bin\claude.cmd"
           echo @echo off > "%RUNNER_TEMP%\bat-bin\agy.cmd"
+          echo @echo off > "%RUNNER_TEMP%\bat-bin\zed.cmd"
           mkdir "%RUNNER_TEMP%\bat-vault\AI-memory"
           type nul > "%RUNNER_TEMP%\bat-vault\AI-memory\note.md"
           set "PATH=%RUNNER_TEMP%\bat-bin;%PATH%"
@@ -467,6 +480,7 @@ jobs:
           if not exist "%USERPROFILE%\.claude\statusline.sh" exit /b 1
           if not exist "%USERPROFILE%\.claude\settings.json" exit /b 1
           if not exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
+          if not exist "%APPDATA%\Zed\settings.json" exit /b 1
           call deploy.bat > "%RUNNER_TEMP%\bat-out2.txt" || exit /b 1
           findstr /c:"UNCHANGED" "%RUNNER_TEMP%\bat-out2.txt" >nul || exit /b 1
 

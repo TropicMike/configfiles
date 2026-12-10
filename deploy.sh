@@ -41,9 +41,10 @@ home directory (root's when run as root/sudo), backing up any file it
 replaces to <file>.bak and skipping files that are already up to date.
 Installs the Claude Code status line and merges claude-prompt.json into
 ~/.claude/settings.json (requires jq) when Claude Code is installed,
-installs the OpenCode config if opencode is installed, and installs the
+installs the OpenCode config if opencode is installed, installs the
 Antigravity global rules (~/.gemini/config/GEMINI.md) if Antigravity is
-installed.
+installed, and installs Zed settings (~/.config/zed/settings.json) if
+Zed is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -285,6 +286,33 @@ if command -v agy >/dev/null 2>&1 || [ -d "$DEPLOY_HOME/.gemini" ]; then
   backup_and_copy "$SCRIPT_DIR/antigravity/GEMINI.md" "$DEPLOY_HOME/.gemini/config/GEMINI.md"
 else
   echo "  SKIP GEMINI.md (antigravity not installed)"
+fi
+
+# Zed reads its settings from $XDG_CONFIG_HOME/zed (default ~/.config/zed) on
+# Linux/macOS, and %APPDATA%\Zed on Windows (Git Bash). Ignore XDG_CONFIG_HOME
+# under sudo, where it would point at the invoking user's config.
+if [ "$(id -u)" -eq 0 ]; then
+  ZED_DIR="$DEPLOY_HOME/.config/zed"
+else
+  case "$(uname)" in
+    MINGW*|MSYS*)
+      if [ -n "${APPDATA:-}" ]; then
+        ZED_DIR="$(cygpath -u "$APPDATA" 2>/dev/null || printf '%s' "$APPDATA")/Zed"
+      else
+        ZED_DIR="$DEPLOY_HOME/AppData/Roaming/Zed"
+      fi
+      ;;
+    *)
+      ZED_DIR="${XDG_CONFIG_HOME:-$DEPLOY_HOME/.config}/zed"
+      ;;
+  esac
+fi
+if command -v zed >/dev/null 2>&1 || [ -d "$ZED_DIR" ] ||
+   { [ "$(id -u)" -ne 0 ] && [ -d "/Applications/Zed.app" ]; } ||
+   [ -d "$DEPLOY_HOME/Applications/Zed.app" ]; then
+  backup_and_copy "$SCRIPT_DIR/zed/settings.json" "$ZED_DIR/settings.json"
+else
+  echo "  SKIP zed/settings.json (zed not installed)"
 fi
 
 # OpenCode reads its global config from $XDG_CONFIG_HOME/opencode (default

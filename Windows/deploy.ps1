@@ -21,8 +21,9 @@ Installs the shared and Windows config files from this repo into
 skipping files that are already up to date. Installs the Claude Code
 status line and merges claude-prompt.json into %USERPROFILE%\.claude\settings.json
 when Claude Code is installed, installs the OpenCode config and skills
-if opencode is installed, and installs the Antigravity global rules
-(%USERPROFILE%\.gemini\config\GEMINI.md) if Antigravity is installed.
+if opencode is installed, installs the Antigravity global rules
+(%USERPROFILE%\.gemini\config\GEMINI.md) if Antigravity is installed,
+and installs Zed settings (%APPDATA%\Zed\settings.json) if Zed is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -420,6 +421,26 @@ if ((Get-Command agy -ErrorAction SilentlyContinue) -or
     Copy-ConfigFile (Join-Path $repoDir 'antigravity\GEMINI.md') (Join-Path $userHome '.gemini\config\GEMINI.md')
 } else {
     Write-Output '  SKIP GEMINI.md (antigravity not installed)'
+}
+
+# Zed reads its settings from %APPDATA%\Zed\settings.json on Windows.
+if ($env:APPDATA) {
+    $zedDir = Join-Path $env:APPDATA 'Zed'
+} else {
+    $zedDir = Join-Path $userHome 'AppData\Roaming\Zed'
+}
+$hasZed = $false
+if ((Get-Command zed -ErrorAction SilentlyContinue) -or
+    (Test-Path -LiteralPath $zedDir -PathType Container)) {
+    $hasZed = $true
+} elseif ($env:LocalAppData -and
+          (Test-Path -LiteralPath (Join-Path $env:LocalAppData 'Programs\Zed\Zed.exe') -PathType Leaf)) {
+    $hasZed = $true
+}
+if ($hasZed) {
+    Copy-ConfigFile (Join-Path $repoDir 'zed\settings.json') (Join-Path $zedDir 'settings.json')
+} else {
+    Write-Output '  SKIP zed/settings.json (zed not installed)'
 }
 
 # OpenCode reads its global config from %XDG_CONFIG_HOME%\opencode, falling
