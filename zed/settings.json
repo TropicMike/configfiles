@@ -9,6 +9,14 @@
 {
   "agent_servers": {
     "antigravity-acp": {
+      "favorite_config_option_values": {
+        "mode": [
+          "auto"
+        ]
+      },
+      "default_config_options": {
+        "mode": "auto"
+      },
       "type": "registry"
     }
   },
@@ -19,5 +27,8 @@
     "mode": "system",
     "light": "Gruvbox Light",
     "dark": "Gruvbox Dark"
+  },
+  "markdown_preview": {
+    "open_markdown_files_in_preview": true
   }
 }
