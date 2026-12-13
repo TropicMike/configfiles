@@ -59,6 +59,7 @@ jobs:
       - name: JSON config validity
         run: |
           jq empty claude-prompt.json
+          jq empty antigravity/mcp_config.json
           strip_jsonc() {
             python3 -c '
           import re, sys
@@ -121,7 +122,9 @@ jobs:
           test ! -e "$HOME/.claude/statusline.sh"
           # Antigravity isn't installed either: nothing may be written to ~/.gemini.
           grep -q "SKIP GEMINI.md (antigravity not installed)" /tmp/deploy-out
+          grep -q "SKIP mcp_config.json (antigravity not installed)" /tmp/deploy-out
           test ! -e "$HOME/.gemini/config/GEMINI.md"
+          test ! -e "$HOME/.gemini/config/mcp_config.json"
           # Zed isn't installed either: nothing may be written to ~/.config/zed.
           grep -q "SKIP zed/settings.json (zed not installed)" /tmp/deploy-out
           test ! -e "$HOME/.config/zed/settings.json"
@@ -141,6 +144,7 @@ jobs:
           jq -e '.statusLine.type == "command"' "$HOME/.claude/settings.json"
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
+          test -f "$HOME/.gemini/config/mcp_config.json"
           test -f "$HOME/.config/zed/settings.json"
           # Second run must detect everything as already deployed. Claude, agy,
           # and zed are no longer on PATH here, so this also covers the
@@ -346,6 +350,7 @@ jobs:
           test -f "$HOME/.config/opencode/opencode.jsonc"
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
+          test -f "$HOME/.gemini/config/mcp_config.json"
           test -f "$HOME/.config/zed/settings.json"
           # Merge must keep existing settings alongside the statusLine.
           echo '{"model":"opus","statusLine":{"type":"static"}}' > "$HOME/.claude/settings.json"
@@ -456,12 +461,14 @@ jobs:
           findstr /c:"SKIP opencode.jsonc (opencode not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP claude-prompt.json (claude not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP GEMINI.md (antigravity not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
+          findstr /c:"SKIP mcp_config.json (antigravity not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           findstr /c:"SKIP zed/settings.json (zed not installed)" "%RUNNER_TEMP%\bat-out1.txt" >nul || exit /b 1
           if not exist "%USERPROFILE%\.emacs" exit /b 1
           if not exist "%USERPROFILE%\aliases.bat" exit /b 1
           if exist "%USERPROFILE%\.config\opencode\opencode.jsonc" exit /b 1
           if exist "%USERPROFILE%\.claude\settings.json" exit /b 1
           if exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
+          if exist "%USERPROFILE%\.gemini\config\mcp_config.json" exit /b 1
           if exist "%APPDATA%\Zed\settings.json" exit /b 1
           mkdir "%USERPROFILE%\.opencode\bin"
           echo @echo off > "%USERPROFILE%\.opencode\bin\opencode.exe"
@@ -480,6 +487,7 @@ jobs:
           if not exist "%USERPROFILE%\.claude\statusline.sh" exit /b 1
           if not exist "%USERPROFILE%\.claude\settings.json" exit /b 1
           if not exist "%USERPROFILE%\.gemini\config\GEMINI.md" exit /b 1
+          if not exist "%USERPROFILE%\.gemini\config\mcp_config.json" exit /b 1
           if not exist "%APPDATA%\Zed\settings.json" exit /b 1
           call deploy.bat > "%RUNNER_TEMP%\bat-out2.txt" || exit /b 1
           findstr /c:"UNCHANGED" "%RUNNER_TEMP%\bat-out2.txt" >nul || exit /b 1
@@ -490,6 +498,8 @@ jobs:
           $homeDir = Join-Path $env:RUNNER_TEMP 'bat-home'
           $settings = Get-Content (Join-Path $homeDir '.claude\settings.json') -Raw | ConvertFrom-Json
           if ($settings.statusLine.type -ne 'command') { throw 'statusLine not merged' }
+          $mcp = Get-Content (Join-Path $homeDir '.gemini\config\mcp_config.json') -Raw | ConvertFrom-Json
+          if ($mcp.mcpServers.todoist.url -ne 'https://ai.todoist.net/mcp') { throw 'todoist MCP server missing' }
           $oc = Get-Content (Join-Path $homeDir '.config\opencode\opencode.jsonc') -Raw
           $expectedVault = (Join-Path $env:RUNNER_TEMP 'bat-vault\AI-memory\*.md') -replace '\\', '/'
           if (-not $oc.Contains($expectedVault)) { throw "expected vault glob $expectedVault not found" }

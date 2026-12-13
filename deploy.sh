@@ -42,8 +42,8 @@ replaces to <file>.bak and skipping files that are already up to date.
 Installs the Claude Code status line and merges claude-prompt.json into
 ~/.claude/settings.json (requires jq) when Claude Code is installed,
 installs the OpenCode config if opencode is installed, installs the
-Antigravity global rules (~/.gemini/config/GEMINI.md) if Antigravity is
-installed, and installs Zed settings (~/.config/zed/settings.json) if
+Antigravity global config (~/.gemini/config/GEMINI.md and mcp_config.json)
+if Antigravity is installed, and installs Zed settings (~/.config/zed/settings.json) if
 Zed is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
@@ -280,12 +280,14 @@ else
   echo "  SKIP claude-prompt.json (claude not installed)"
 fi
 
-# Antigravity global rules: deploy when Antigravity CLI (`agy`) is on PATH
-# or ~/.gemini already exists (e.g. desktop app / IDE install).
+# Antigravity global rules and MCP servers: deploy when Antigravity CLI (`agy`)
+# is on PATH or ~/.gemini already exists (e.g. desktop app / IDE install).
 if command -v agy >/dev/null 2>&1 || [ -d "$DEPLOY_HOME/.gemini" ]; then
   backup_and_copy "$SCRIPT_DIR/antigravity/GEMINI.md" "$DEPLOY_HOME/.gemini/config/GEMINI.md"
+  backup_and_copy "$SCRIPT_DIR/antigravity/mcp_config.json" "$DEPLOY_HOME/.gemini/config/mcp_config.json"
 else
   echo "  SKIP GEMINI.md (antigravity not installed)"
+  echo "  SKIP mcp_config.json (antigravity not installed)"
 fi
 
 # Zed reads its settings from $XDG_CONFIG_HOME/zed (default ~/.config/zed) on

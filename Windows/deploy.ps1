@@ -21,9 +21,9 @@ Installs the shared and Windows config files from this repo into
 skipping files that are already up to date. Installs the Claude Code
 status line and merges claude-prompt.json into %USERPROFILE%\.claude\settings.json
 when Claude Code is installed, installs the OpenCode config and skills
-if opencode is installed, installs the Antigravity global rules
-(%USERPROFILE%\.gemini\config\GEMINI.md) if Antigravity is installed,
-and installs Zed settings (%APPDATA%\Zed\settings.json) if Zed is installed.
+if opencode is installed, installs the Antigravity global config
+(%USERPROFILE%\.gemini\config\GEMINI.md and mcp_config.json) if Antigravity
+is installed, and installs Zed settings (%APPDATA%\Zed\settings.json) if Zed is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -414,13 +414,15 @@ if ((Get-Command claude -ErrorAction SilentlyContinue) -or
     Write-Output '  SKIP claude-prompt.json (claude not installed)'
 }
 
-# Antigravity global rules: deploy when Antigravity CLI (`agy`) is on PATH
-# or ~/.gemini already exists (e.g. desktop app / IDE install).
+# Antigravity global rules and MCP servers: deploy when Antigravity CLI (`agy`)
+# is on PATH or ~/.gemini already exists (e.g. desktop app / IDE install).
 if ((Get-Command agy -ErrorAction SilentlyContinue) -or
     (Test-Path -LiteralPath (Join-Path $userHome '.gemini') -PathType Container)) {
     Copy-ConfigFile (Join-Path $repoDir 'antigravity\GEMINI.md') (Join-Path $userHome '.gemini\config\GEMINI.md')
+    Copy-ConfigFile (Join-Path $repoDir 'antigravity\mcp_config.json') (Join-Path $userHome '.gemini\config\mcp_config.json')
 } else {
     Write-Output '  SKIP GEMINI.md (antigravity not installed)'
+    Write-Output '  SKIP mcp_config.json (antigravity not installed)'
 }
 
 # Zed reads its settings from %APPDATA%\Zed\settings.json on Windows.
