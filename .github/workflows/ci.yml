@@ -145,6 +145,7 @@ jobs:
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
           test -f "$HOME/.gemini/config/mcp_config.json"
+          jq -e '.mcpServers.todoist.command == "npx" and (.mcpServers.todoist.args | index("mcp-remote") != null and index("https://ai.todoist.net/mcp") != null)' "$HOME/.gemini/config/mcp_config.json"
           test -f "$HOME/.config/zed/settings.json"
           # Second run must detect everything as already deployed. Claude, agy,
           # and zed are no longer on PATH here, so this also covers the
@@ -351,6 +352,7 @@ jobs:
           test -f "$HOME/.claude/statusline.sh"
           test -f "$HOME/.gemini/config/GEMINI.md"
           test -f "$HOME/.gemini/config/mcp_config.json"
+          jq -e '.mcpServers.todoist.command == "npx" and (.mcpServers.todoist.args | index("mcp-remote") != null and index("https://ai.todoist.net/mcp") != null)' "$HOME/.gemini/config/mcp_config.json"
           test -f "$HOME/.config/zed/settings.json"
           # Merge must keep existing settings alongside the statusLine.
           echo '{"model":"opus","statusLine":{"type":"static"}}' > "$HOME/.claude/settings.json"
@@ -499,7 +501,18 @@ jobs:
           $settings = Get-Content (Join-Path $homeDir '.claude\settings.json') -Raw | ConvertFrom-Json
           if ($settings.statusLine.type -ne 'command') { throw 'statusLine not merged' }
           $mcp = Get-Content (Join-Path $homeDir '.gemini\config\mcp_config.json') -Raw | ConvertFrom-Json
-          if ($mcp.mcpServers.todoist.url -ne 'https://ai.todoist.net/mcp') { throw 'todoist MCP server missing' }
+          $todoist = $mcp.mcpServers.todoist
+          if (-not ($todoist.args -contains 'mcp-remote' -and $todoist.args -contains 'https://ai.todoist.net/mcp')) {
+            throw 'todoist MCP server args missing'
+          }
+          $nodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+          $hasNpxCli = $nodeCmd -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $nodeCmd.Source) 'node_modules\npm\bin\npx-cli.js') -PathType Leaf)
+          if ($hasNpxCli) {
+            if ($todoist.command -ne $nodeCmd.Source) { throw "expected node.exe command, got $($todoist.command)" }
+            if (-not $todoist.args[0].EndsWith('npx-cli.js')) { throw "expected npx-cli.js first arg, got $($todoist.args[0])" }
+          } else {
+            if ($todoist.command -ne 'npx') { throw "expected npx command, got $($todoist.command)" }
+          }
           $oc = Get-Content (Join-Path $homeDir '.config\opencode\opencode.jsonc') -Raw
           $expectedVault = (Join-Path $env:RUNNER_TEMP 'bat-vault\AI-memory\*.md') -replace '\\', '/'
           if (-not $oc.Contains($expectedVault)) { throw "expected vault glob $expectedVault not found" }

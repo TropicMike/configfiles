@@ -1,7 +1,12 @@
 {
   "mcpServers": {
     "todoist": {
-      "url": "https://ai.todoist.net/mcp"
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://ai.todoist.net/mcp"
+      ]
     }
   }
 }

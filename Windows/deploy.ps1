@@ -246,6 +246,76 @@ function Merge-JsonFile {
     }
 }
 
+# On Windows, spawning bare `npx` (a .cmd shim) from GUI hosts like Antigravity
+# can fail with ENOENT or flash console windows. Rewrite `"command": "npx"`
+# entries to invoke node.exe + npx-cli.js directly when both are found, keeping
+# antigravity/mcp_config.json portable for Linux and macOS.
+function Install-AntigravityMcpConfig {
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+    if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
+        Write-Output "  SKIP $(Split-Path -Leaf $Source) (not found)"
+        return
+    }
+    $nodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $nodeExe = $null
+    $npxCli = $null
+    if ($nodeCmd) {
+        $candidateCli = Join-Path (Split-Path -Parent $nodeCmd.Source) 'node_modules\npm\bin\npx-cli.js'
+        if (Test-Path -LiteralPath $candidateCli -PathType Leaf) {
+            $nodeExe = $nodeCmd.Source
+            $npxCli = $candidateCli
+        }
+    }
+    if (-not $nodeExe) {
+        Copy-ConfigFile $Source $Destination
+        return
+    }
+    $tmpRendered = Join-Path ([IO.Path]::GetTempPath()) ("mcp-config-rendered-" + [IO.Path]::GetRandomFileName() + ".json")
+    try {
+        $raw = [IO.File]::ReadAllText($Source, $script:Utf8NoBom)
+        $obj = ConvertFrom-Json $raw
+        $changed = $false
+        if ($obj -and $obj.PSObject.Properties['mcpServers'] -and $obj.mcpServers -is [PSCustomObject]) {
+            foreach ($p in $obj.mcpServers.PSObject.Properties) {
+                $srv = $p.Value
+                if ($srv -is [PSCustomObject] -and
+                    $srv.PSObject.Properties['command'] -and
+                    $srv.command -eq 'npx') {
+                    $srv.command = $nodeExe
+                    $existingArgs = @()
+                    if ($srv.PSObject.Properties['args'] -and $null -ne $srv.args) {
+                        $existingArgs = @($srv.args)
+                    }
+                    $newArgs = @($npxCli) + $existingArgs
+                    if ($srv.PSObject.Properties['args']) {
+                        $srv.args = $newArgs
+                    } else {
+                        $srv | Add-Member -NotePropertyName 'args' -NotePropertyValue $newArgs
+                    }
+                    $changed = $true
+                }
+            }
+        }
+        if (-not $changed) {
+            Copy-ConfigFile $Source $Destination
+            return
+        }
+        $json = ($obj | ConvertTo-Json -Depth 20) + "`n"
+        [IO.File]::WriteAllText($tmpRendered, $json, $script:Utf8NoBom)
+        Copy-ConfigFile $tmpRendered $Destination
+    } catch {
+        Write-Output '  ERROR rendering mcp_config.json'
+        $script:Failed = $true
+    } finally {
+        if (Test-Path -LiteralPath $tmpRendered) {
+            Remove-Item -LiteralPath $tmpRendered -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 # Render opencode.jsonc's __AI_MEMORY_GLOB__ placeholder into a temp copy, then
 # install through Copy-ConfigFile so backup, unchanged-skip and atomic install
 # all still apply.
@@ -419,7 +489,7 @@ if ((Get-Command claude -ErrorAction SilentlyContinue) -or
 if ((Get-Command agy -ErrorAction SilentlyContinue) -or
     (Test-Path -LiteralPath (Join-Path $userHome '.gemini') -PathType Container)) {
     Copy-ConfigFile (Join-Path $repoDir 'antigravity\GEMINI.md') (Join-Path $userHome '.gemini\config\GEMINI.md')
-    Copy-ConfigFile (Join-Path $repoDir 'antigravity\mcp_config.json') (Join-Path $userHome '.gemini\config\mcp_config.json')
+    Install-AntigravityMcpConfig (Join-Path $repoDir 'antigravity\mcp_config.json') (Join-Path $userHome '.gemini\config\mcp_config.json')
 } else {
     Write-Output '  SKIP GEMINI.md (antigravity not installed)'
     Write-Output '  SKIP mcp_config.json (antigravity not installed)'

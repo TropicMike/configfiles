@@ -280,11 +280,53 @@ else
   echo "  SKIP claude-prompt.json (claude not installed)"
 fi
 
+# On Git Bash (Windows), rewrite `"command": "npx"` entries to invoke node.exe
+# + npx-cli.js directly (matching Windows/deploy.ps1) so GUI hosts like
+# Antigravity do not hit .cmd shim ENOENT or console popups. On Linux and
+# macOS, deploy antigravity/mcp_config.json verbatim.
+install_antigravity_mcp_config() {
+  local src="$1" dest="$2" node_posix node_dir cli_posix node_win cli_win tmpdir
+  if [ ! -f "$src" ]; then
+    echo "  SKIP $(basename "$src") (not found)"
+    return
+  fi
+  case "$(uname)" in
+    MINGW*|MSYS*)
+      if command -v node >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+        node_posix="$(command -v node)"
+        node_dir="$(dirname "$node_posix")"
+        cli_posix="$node_dir/node_modules/npm/bin/npx-cli.js"
+        if [ -f "$cli_posix" ]; then
+          node_win="$(cygpath -w "$node_posix")"
+          cli_win="$(cygpath -w "$cli_posix")"
+          tmpdir="$(mktemp -d)" || {
+            echo "  ERROR creating temp dir for $(basename "$src")"
+            FAILED=1
+            return 1
+          }
+          if jq --arg node "$node_win" --arg cli "$cli_win" \
+            '.mcpServers |= with_entries(if (.value | type == "object") and .value.command == "npx" then .value.command = $node | .value.args = ([$cli] + (.value.args // [])) else . end)' \
+            "$src" > "$tmpdir/mcp_config.json"; then
+            backup_and_copy "$tmpdir/mcp_config.json" "$dest"
+            rm -rf "$tmpdir"
+            return
+          fi
+          rm -rf "$tmpdir"
+          echo "  ERROR rendering $(basename "$src")"
+          FAILED=1
+          return 1
+        fi
+      fi
+      ;;
+  esac
+  backup_and_copy "$src" "$dest"
+}
+
 # Antigravity global rules and MCP servers: deploy when Antigravity CLI (`agy`)
 # is on PATH or ~/.gemini already exists (e.g. desktop app / IDE install).
 if command -v agy >/dev/null 2>&1 || [ -d "$DEPLOY_HOME/.gemini" ]; then
   backup_and_copy "$SCRIPT_DIR/antigravity/GEMINI.md" "$DEPLOY_HOME/.gemini/config/GEMINI.md"
-  backup_and_copy "$SCRIPT_DIR/antigravity/mcp_config.json" "$DEPLOY_HOME/.gemini/config/mcp_config.json"
+  install_antigravity_mcp_config "$SCRIPT_DIR/antigravity/mcp_config.json" "$DEPLOY_HOME/.gemini/config/mcp_config.json"
 else
   echo "  SKIP GEMINI.md (antigravity not installed)"
   echo "  SKIP mcp_config.json (antigravity not installed)"
