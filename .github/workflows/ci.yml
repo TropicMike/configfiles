@@ -344,7 +344,8 @@ jobs:
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/agy"
           printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/zed"
           chmod +x "$RUNNER_TEMP/bin/opencode" "$RUNNER_TEMP/bin/claude" "$RUNNER_TEMP/bin/agy" "$RUNNER_TEMP/bin/zed"
-          PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh
+          PATH="$RUNNER_TEMP/bin:$PATH" ./deploy.sh | tee "$RUNNER_TEMP/mac-out1"
+          grep -q "SKIP Gemini Desktop defaults (Gemini.app not installed)" "$RUNNER_TEMP/mac-out1"
           test -f "$HOME/.aliases"
           test -f "$HOME/.emacs"
           test -f "$HOME/.zshrc"
@@ -358,6 +359,32 @@ jobs:
           echo '{"model":"opus","statusLine":{"type":"static"}}' > "$HOME/.claude/settings.json"
           ./deploy.sh
           jq -e '.model == "opus" and .statusLine.type == "command"' "$HOME/.claude/settings.json"
+
+      - name: deploy.sh configures Gemini Desktop defaults when installed
+        run: |
+          mkdir -p "$HOME/Applications/Gemini.app"
+          # --dry-run must report WOULD SET without writing any defaults.
+          ./deploy.sh --dry-run | tee "$RUNNER_TEMP/gemini-dry"
+          grep -q "WOULD SET Gemini Desktop defaults" "$RUNNER_TEMP/gemini-dry"
+          if defaults read com.google.GeminiMacOS com.google.janus.composer.grammarCheckingEnabled 2>/dev/null; then
+            echo "dry-run unexpectedly wrote Gemini Desktop defaults"
+            exit 1
+          fi
+          # Real run writes all five keys as false (0).
+          ./deploy.sh | tee "$RUNNER_TEMP/gemini-apply"
+          grep -q "SET Gemini Desktop defaults" "$RUNNER_TEMP/gemini-apply"
+          for key in \
+            com.google.janus.composer.grammarCheckingEnabled \
+            com.google.janus.composer.automaticSpellingCorrectionEnabled \
+            NSAutomaticSpellingCorrectionEnabled \
+            WebAutomaticSpellingCorrectionEnabled \
+            WebGrammarCheckingEnabled
+          do
+            test "$(defaults read com.google.GeminiMacOS "$key")" = "0"
+          done
+          # Second run detects all keys are already set and reports UNCHANGED.
+          ./deploy.sh | tee "$RUNNER_TEMP/gemini-again"
+          grep -q "UNCHANGED Gemini Desktop defaults" "$RUNNER_TEMP/gemini-again"
 
       # Runs the Darwin-only branches for real: ls -G aliases and the xcrun
       # LIBRARY_PATH export in .zshrc.

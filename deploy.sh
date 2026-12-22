@@ -43,8 +43,9 @@ Installs the Claude Code status line and merges claude-prompt.json into
 ~/.claude/settings.json (requires jq) when Claude Code is installed,
 installs the OpenCode config if opencode is installed, installs the
 Antigravity global config (~/.gemini/config/GEMINI.md and mcp_config.json)
-if Antigravity is installed, and installs Zed settings (~/.config/zed/settings.json) if
-Zed is installed.
+if Antigravity is installed, installs Zed settings (~/.config/zed/settings.json) if
+Zed is installed, and on macOS disables grammar checking and automatic spelling
+correction in Gemini Desktop when Gemini.app is installed.
 
   -n, --dry-run  print what would be installed, backed up, or merged,
                  without writing anything
@@ -509,12 +510,61 @@ else
   echo "  SKIP opencode skills (opencode not installed)"
 fi
 
+# Disable grammar checking and automatic spelling correction in the native
+# macOS Gemini Desktop app (/Applications/Gemini.app, com.google.GeminiMacOS).
+# Leaves passive continuous spell-checking underlines enabled.
+configure_gemini_desktop() {
+  local domain="com.google.GeminiMacOS"
+  local key current needs_update=0
+  local keys=(
+    com.google.janus.composer.grammarCheckingEnabled
+    com.google.janus.composer.automaticSpellingCorrectionEnabled
+    NSAutomaticSpellingCorrectionEnabled
+    WebAutomaticSpellingCorrectionEnabled
+    WebGrammarCheckingEnabled
+  )
+  if ! command -v defaults >/dev/null 2>&1; then
+    echo "  SKIP Gemini Desktop defaults (defaults not available)"
+    return
+  fi
+  for key in "${keys[@]}"; do
+    current="$(defaults read "$domain" "$key" 2>/dev/null || true)"
+    if [ "$current" != "0" ]; then
+      needs_update=1
+      break
+    fi
+  done
+  if [ "$needs_update" -eq 0 ]; then
+    echo "  UNCHANGED Gemini Desktop defaults"
+    return
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  WOULD SET Gemini Desktop defaults ($domain: disable grammar/autocorrect)"
+    return
+  fi
+  for key in "${keys[@]}"; do
+    if ! defaults write "$domain" "$key" -bool false; then
+      echo "  ERROR setting $domain $key"
+      FAILED=1
+      return 1
+    fi
+  done
+  echo "  SET Gemini Desktop defaults ($domain: disabled grammar/autocorrect; restart Gemini if running)"
+}
+
 case "$(uname)" in
   Linux)
     backup_and_copy "$SCRIPT_DIR/Linux/.bashrc" "$DEPLOY_HOME/.bashrc"
     ;;
   Darwin)
     backup_and_copy "$SCRIPT_DIR/MacOS/.zshrc" "$DEPLOY_HOME/.zshrc"
+    if { [ "$(id -u)" -ne 0 ] && [ -d "/Applications/Gemini.app" ]; } ||
+       [ -d "$DEPLOY_HOME/Applications/Gemini.app" ] ||
+       [ -f "$DEPLOY_HOME/Library/Preferences/com.google.GeminiMacOS.plist" ]; then
+      configure_gemini_desktop
+    else
+      echo "  SKIP Gemini Desktop defaults (Gemini.app not installed)"
+    fi
     ;;
   MINGW*|MSYS*)
     # Git Bash on Windows sources ~/.bashrc like Linux (via /etc/profile).
