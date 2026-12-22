@@ -31,7 +31,27 @@
   "markdown_preview": {
     "open_markdown_files_in_preview": true
   },
+  "auto_install_extensions": {
+    "csv": true,
+    "dockerfile": true,
+    "elisp": true,
+    "git-firefly": true,
+    "html": true,
+    "ini": true,
+    "log": true,
+    "make": true,
+    "powershell": true,
+    "regedit": true,
+    "sql": true,
+    "ssh-config": true,
+    "toml": true,
+    "windows-batch": true,
+    "xml": true
+  },
   "file_types": {
+    "Elisp": [
+      ".emacs"
+    ],
     "Shell Script": [
       ".aliases"
     ]
